@@ -154,3 +154,95 @@ def chequear_ruta(base_url: str, ruta: str, r: Respuesta) -> Hallazgo | None:
             "No existe /.well-known/security.txt",
         )
     return None
+
+
+ORIGEN_PRUEBA = "https://auditoria-seguridad.invalid"
+
+
+def chequear_https(url_http: str, r: Respuesta | None) -> list[Hallazgo]:
+    """`r`: GET sin seguir a la version http:// del sitio; None si el puerto 80 no responde."""
+    if r is None or (r.ubicacion or "").startswith("https://"):
+        return []
+    return [
+        _h(
+            url_http,
+            "HTTP no redirige a HTTPS",
+            "media",
+            "Redirección 301 a HTTPS",
+            f"La versión HTTP responde {r.status} sin redirigir a HTTPS",
+            "Revisar la redirección",
+        )
+    ]
+
+
+def chequear_sin_https(url_final: str) -> list[Hallazgo]:
+    if url_final.startswith("https://"):
+        return []
+    return [
+        _h(
+            url_final,
+            "El sitio no usa HTTPS",
+            "alta",
+            "Sitio servido por HTTPS",
+            "La página final se sirve por HTTP sin cifrar",
+            "Revisar la URL final",
+        )
+    ]
+
+
+def chequear_cors(url: str, cabeceras: dict[str, str]) -> list[Hallazgo]:
+    """`cabeceras`: respuesta a un GET con `Origin: ORIGEN_PRUEBA`."""
+    acao = cabeceras.get("access-control-allow-origin", "")
+    cred = cabeceras.get("access-control-allow-credentials", "").lower() == "true"
+
+    def h(titulo: str, sev: str) -> Hallazgo:
+        return _h(
+            url,
+            titulo,
+            sev,
+            "CORS limitado a orígenes de confianza",
+            f"Access-Control-Allow-Origin: {acao}; credenciales: {cred}",
+            f"Repetir el GET con Origin: {ORIGEN_PRUEBA}",
+        )
+
+    if acao == ORIGEN_PRUEBA:
+        return (
+            [h("CORS refleja cualquier origen con credenciales", "alta")]
+            if cred
+            else [h("CORS refleja cualquier origen", "baja")]
+        )
+    if acao == "*" and cred:
+        return [h("CORS comodín combinado con credenciales", "baja")]
+    return []
+
+
+_FIRMAS: dict[str, re.Pattern[bytes]] = {
+    "traza de Python": re.compile(rb"Traceback \(most recent call last\)"),
+    "traza de Java": re.compile(rb"at [A-Za-z_$][\w$]*(?:\.[\w$]+)+\(\w+\.java:\d+\)"),
+    "error de PHP": re.compile(rb"(?:Fatal error|Parse error|Warning)(?:</b>)?:.{0,300}? on line"),
+    "error de base de datos": re.compile(
+        rb"SQLSTATE\[|ORA-\d{5}|You have an error in your SQL syntax|PG::\w+Error"
+    ),
+    "modo debug de Django": re.compile(rb"DEBUG = True"),
+    "modo debug de Laravel/Symfony": re.compile(rb"Whoops! There was an error|Symfony\\Component"),
+    "página de error de Spring": re.compile(rb"Whitelabel Error Page"),
+    "traza de ASP.NET": re.compile(rb"Server Error in '/' Application"),
+    "traza de Node.js": re.compile(rb"at [\w.<>]+ \(/[^)]+\.js:\d+:\d+\)"),
+}
+
+
+def chequear_errores(url: str, r: Respuesta) -> list[Hallazgo]:
+    """`r`: respuesta a una ruta inexistente. Solo reporta el tipo de firma, nunca el cuerpo."""
+    vistas = [n for n, rx in _FIRMAS.items() if rx.search(r.cuerpo)]
+    if not vistas:
+        return []
+    return [
+        _h(
+            url,
+            "Error con detalle técnico expuesto",
+            "media",
+            "Página de error genérica",
+            f"La respuesta {r.status} muestra: {', '.join(vistas)}",
+            "Pedir una ruta inexistente",
+        )
+    ]

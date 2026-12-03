@@ -32,10 +32,11 @@
 - `infra/`: sí puede importar LangChain/MCP. Sin lógica de negocio.
 - `agents/`: solo pegamento. El LLM elige tools; no calcula.
 - Efectos reales requieren aprobación humana.
-  Excepción: en el agente QA la compuerta la impone el prompt (`pedir_aprobacion`),
-  porque las acciones pasan por la tool MCP genérica `call`. Camino de mejora: un
-  wrapper de `call` que interrumpa en acciones de tipo submit.
-- `docker.sock` no se monta en ningún servicio. El navegador del agente QA corre solo
+  El agente `seguridad` es solo pasivo (sus tools hacen solo GET); la prohibición de
+  acciones con efecto en el navegador la impone el prompt, porque pasan por la tool MCP
+  genérica `call`. Camino de mejora: un wrapper de `call` que solo deje pasar acciones
+  de lectura (`observe`, `navigate`, `screenshot`...).
+- `docker.sock` no se monta en ningún servicio. El navegador del agente `seguridad` corre solo
   en el servicio `qa-browser`: sin `docker.sock`, con salida a
   internet solo vía `qa-proxy`, que bloquea destinos no públicos.
 

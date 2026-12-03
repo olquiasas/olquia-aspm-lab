@@ -15,6 +15,7 @@ class Hallazgo:
     real: str
     url: str
     captura: str | None
+    control: str | None = None  # id del catalogo de seguridad, si aplica
 
     def __post_init__(self) -> None:
         if self.severidad not in ("alta", "media", "baja"):
@@ -27,6 +28,7 @@ class Caso:
     pasos: list[str]
     resultado: Literal["paso", "fallo"]
     hallazgo: str | None
+    control: str | None = None
 
     def __post_init__(self) -> None:
         if self.resultado not in ("paso", "fallo"):

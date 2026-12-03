@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStream } from '@langchain/langgraph-sdk/react'
 import {
   ArrowLeft, ArrowUpDown, Download, Bot, Bug, Camera, CircleCheck, CircleX, Compass, Crosshair, DoorClosed,
-  FileText, FlaskConical, ListChecks, PanelRightClose, PanelRightOpen, Globe, Hand, Hourglass, KeyRound, Keyboard, ListTodo, MessageSquare,
+  FileText, ListChecks, PanelRightClose, PanelRightOpen, Globe, Hand, Hourglass, KeyRound, Keyboard, ListTodo, MessageSquare,
   MousePointerClick, Search, SendHorizontal, Settings, Square, Target, ThumbsUp, Timer, TriangleAlert,
   Undo2, User, Wrench, type LucideIcon,
 } from 'lucide-react'
@@ -14,9 +14,9 @@ import { API_URL, api, urlArchivo, type Conversacion, type EventoQA, type Proyec
 const VNC_PORT = import.meta.env.VITE_QA_VNC_PORT ?? '6080'
 const VNC_WS = `ws://127.0.0.1:${VNC_PORT}/websockify`
 
-type Tab = 'hallazgos' | 'casos' | 'tests' | 'informe'
-const TABS: Tab[] = ['hallazgos', 'casos', 'tests', 'informe']
-const ICONO_TAB: Record<Tab, LucideIcon> = { hallazgos: Bug, casos: ListChecks, tests: FlaskConical, informe: FileText }
+type Tab = 'hallazgos' | 'casos' | 'informe'
+const TABS: Tab[] = ['hallazgos', 'casos', 'informe']
+const ICONO_TAB: Record<Tab, LucideIcon> = { hallazgos: Bug, casos: ListChecks, informe: FileText }
 
 // Interrupt de HumanInTheLoopMiddleware: value = {action_requests: [{name, args, description?}], review_configs}
 type Hitl = { action_requests?: { name: string; args?: { accion?: string; motivo?: string }; description?: string }[] }
@@ -66,6 +66,8 @@ function describir(tc: ToolCall): [LucideIcon, string] | null {
       return [DoorClosed, 'Cerró el navegador']
     case 'tools':
       return [Wrench, 'Consultó herramientas']
+    case 'planificar':
+      return [ListTodo, 'Armó el plan de auditoría']
     case 'registrar_caso':
     case 'registrar_hallazgo':
     case 'analizar_http':
@@ -83,7 +85,6 @@ function eventoAEntrada(e: EventoQA, id: string): Entrada | null {
   if (e.qa_evento === 'hallazgo') return { id, tipo: 'evento', icono: Bug, tono: 'mal', texto: `Hallazgo ${str(d.severidad)}: ${str(d.titulo)}` }
   if (e.qa_evento === 'caso')
     return { id, tipo: 'evento', icono: d.resultado === 'paso' ? CircleCheck : CircleX, tono: d.resultado === 'paso' ? 'ok' : 'mal', texto: `Caso: ${str(d.titulo)}` }
-  if (e.qa_evento === 'test') return { id, tipo: 'evento', icono: FlaskConical, texto: `Test guardado: ${str(d.nombre)}` }
   if (e.qa_evento === 'informe') return { id, tipo: 'evento', icono: FileText, texto: 'Informe listo' }
   return null
 }
@@ -138,7 +139,10 @@ function Tarjeta({ e }: { e: EventoQA }) {
           <dt>Real</dt>
           <dd>{str(d.real)}</dd>
         </dl>
-        <small>{str(d.url)}</small>
+        <small>
+          {str(d.control) && `${str(d.control)} · `}
+          {str(d.url)}
+        </small>
       </article>
     )
   }
@@ -147,29 +151,13 @@ function Tarjeta({ e }: { e: EventoQA }) {
     return (
       <article className="tarjeta">
         <header>
-          <b className={`badge ${res}`}>{res}</b> {str(d.titulo)}
+          <b className={`badge ${res}`}>{res}</b> {str(d.control) && <code>{str(d.control)}</code>} {str(d.titulo)}
         </header>
         <Pasos pasos={lista(d.pasos)} />
       </article>
     )
   }
-  const nombre = str(d.nombre)
-  return (
-    <article className="tarjeta">
-      <header>
-        <FlaskConical size={16} className="ico" />
-        <span className="titulo">{nombre}</span>
-        <BotonDescargar onClick={() => descargar(`${nombre}.e2e.ts`, str(d.codigo))} />
-      </header>
-      <small className="ruta" title={str(d.key)}>
-        {str(d.key)}
-      </small>
-      <details>
-        <summary>Código</summary>
-        <pre>{str(d.codigo)}</pre>
-      </details>
-    </article>
-  )
+  return null
 }
 
 function useReloj(activo: boolean) {
@@ -373,15 +361,13 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
 
   const de = (tipo: string) => {
     const l = eventos.filter((e) => e.qa_evento === tipo)
-    // Guardar un test con el mismo nombre lo reemplaza en Garage: mostrar solo la ultima version
-    return tipo === 'test' ? [...new Map(l.map((e) => [e.datos.key, e])).values()] : l
+    return l
   }
   const hallazgos = de('hallazgo')
   const informe = de('informe').at(-1)
   const conteo: Record<Tab, number> = {
     hallazgos: hallazgos.length,
     casos: de('caso').length,
-    tests: de('test').length,
     informe: informe ? 1 : 0,
   }
   const estado = pedidas.length

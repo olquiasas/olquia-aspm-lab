@@ -15,6 +15,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,16 +23,24 @@ from urllib.parse import urljoin, urlsplit
 
 from domain.qa_core.config import generar_config, usuario_acceso
 from domain.qa_core.evidencia import extraer_imagen, siguiente_numero
-from domain.qa_core.informe import Caso, Hallazgo, informe_markdown
+from domain.qa_core.informe import Caso, Hallazgo
 from domain.qa_core.url import UrlRechazada, parsear_hosts, validar_url
+from domain.seguridad_core.catalogo import control, plan, validar_caracteristicas
 from domain.seguridad_core.chequeos import (
+    ORIGEN_PRUEBA,
     RUTAS_SENSIBLES,
     chequear_banner,
     chequear_cabeceras,
     chequear_cookies,
+    chequear_cors,
+    chequear_errores,
+    chequear_https,
     chequear_ruta,
+    chequear_sin_https,
 )
+from domain.seguridad_core.html import analizar_html
 from domain.seguridad_core.http import PAUSA_S, ErrorRed, Respuesta, obtener, obtener_siguiendo
+from domain.seguridad_core.informe import informe_seguridad
 from domain.seguridad_core.tls import evaluar_tls, leer_tls
 from infra import qa_db
 from infra.mcp import get_mcp_tool
@@ -145,11 +154,18 @@ def pedir_credencial(motivo: str) -> str:
 
 @_seguro
 def registrar_caso(
-    prueba_id: str, titulo: str, pasos: list[str], resultado: str, hallazgo: str | None = None
+    prueba_id: str,
+    titulo: str,
+    pasos: list[str],
+    resultado: str,
+    hallazgo: str | None = None,
+    control: str | None = None,
 ) -> str:
-    """Registra un caso. resultado: "paso" o "fallo"; un fallo exige `hallazgo` (su titulo)."""
+    """Registra un caso. resultado: "paso" o "fallo"; un fallo exige `hallazgo` (su titulo).
+    control: id del plan de `planificar` que este caso verifica (p. ej. "ATHN-CANAL")."""
     _validar_id(prueba_id)
-    caso = Caso(titulo, pasos, resultado, hallazgo)  # type: ignore[arg-type]
+    _validar_control(control)
+    caso = Caso(titulo, pasos, resultado, hallazgo, control)  # type: ignore[arg-type]
     datos = caso.__dict__
     with _lock:
         n = _siguiente(prueba_id, "casos")
@@ -167,10 +183,12 @@ def registrar_hallazgo(
     esperado: str,
     real: str,
     url: str,
+    control: str | None = None,
 ) -> str:
-    """Registra un bug con captura de la pantalla actual (dejar abierta la pantalla del bug).
-    severidad: alta, media o baja."""
+    """Registra un hallazgo con captura de la pantalla actual (dejar abierta esa pantalla).
+    severidad: alta, media o baja. control: id del plan que incumple, si aplica."""
     _validar_id(prueba_id)
+    _validar_control(control)
     img = _captura()  # fuera del lock: es lento
     with _lock:
         n = _siguiente(prueba_id, "hallazgos")
@@ -183,6 +201,7 @@ def registrar_hallazgo(
             real,
             url,
             f"{base}.png" if img else None,
+            control,
         )
         if img:
             _poner(f"{base}.png", img[0])
@@ -193,7 +212,8 @@ def registrar_hallazgo(
 
 @_seguro
 def finalizar_prueba(prueba_id: str, url: str) -> str:
-    """Genera qa/<prueba_id>/informe.md con los casos y hallazgos registrados y devuelve su key."""
+    """Genera qa/<prueba_id>/informe.md (resumen, cobertura del plan, hallazgos con
+    remediacion y casos) y devuelve su key."""
     _validar_id(prueba_id)
     hallazgos = [
         Hallazgo(**_leer_json(k))
@@ -202,7 +222,7 @@ def finalizar_prueba(prueba_id: str, url: str) -> str:
     ]
     casos = [Caso(**_leer_json(k)) for k in _listar(f"qa/{prueba_id}/casos/")]
     key = f"qa/{prueba_id}/informe.md"
-    md = informe_markdown(url, hallazgos, casos, "Informe de seguridad")
+    md = informe_seguridad(url, _caracteristicas(prueba_id), hallazgos, casos)
     _poner(key, md.encode())
     _emitir("informe", prueba_id, {"key": key, "markdown": md})
     return key
@@ -212,26 +232,51 @@ def _hosts() -> frozenset[str]:
     return parsear_hosts(os.environ.get("QA_HOSTS_PERMITIDOS", ""))
 
 
-Chequeo = tuple[str, list[str], list[Hallazgo]]  # (nombre, pasos, hallazgos; vacio = paso)
+# (control, nombre, pasos, hallazgos; sin hallazgos = paso)
+Chequeo = tuple[str, str, list[str], list[Hallazgo]]
+
+
+def _validar_control(c: str | None) -> None:
+    if c is not None and control(c) is None:
+        raise ValueError(f"control desconocido: {c!r} (usa un id del plan de planificar)")
+
+
+def _caracteristicas(prueba_id: str) -> set[str]:
+    try:
+        return set(_leer_json(f"qa/{prueba_id}/plan.json")["caracteristicas"])
+    except Exception:  # sin plan: controles base
+        return set()
+
+
+@_seguro
+def planificar(prueba_id: str, caracteristicas: list[str]) -> str:
+    """Arma el plan de auditoria (lista de controles OWASP) segun lo que tiene la app.
+    caracteristicas: subconjunto de login, formularios, api, pagos, subida_archivos.
+    Devuelve los controles: los "pasivo" se prueban; los "activo" quedan pendientes."""
+    _validar_id(prueba_id)
+    car = validar_caracteristicas(caracteristicas)
+    _poner(f"qa/{prueba_id}/plan.json", json.dumps({"caracteristicas": sorted(car)}).encode())
+    return "\n".join(f"{c.id} [{c.modo}] {c.titulo}" for c in plan(car))
 
 
 def _correr(prueba_id: str, chequeos: list[Chequeo]) -> str:
     """Registra un caso por chequeo y un hallazgo por cada Hallazgo (JSON + evento)."""
     eventos: list[tuple[str, dict[str, Any]]] = []
     with _lock:
-        for nombre, pasos, hallazgos in chequeos:
+        for ctrl, nombre, pasos, hallazgos in chequeos:
             for h in hallazgos:
+                h = replace(h, control=ctrl)
                 n = _siguiente(prueba_id, "hallazgos")
                 _poner(f"qa/{prueba_id}/hallazgos/{n}.json", json.dumps(h.__dict__).encode())
                 eventos.append(("hallazgo", h.__dict__))
             fallo = hallazgos[0].titulo if hallazgos else None
-            caso = Caso(nombre, pasos, "fallo" if fallo else "paso", fallo)
+            caso = Caso(nombre, pasos, "fallo" if fallo else "paso", fallo, ctrl)
             n = _siguiente(prueba_id, "casos")
             _poner(f"qa/{prueba_id}/casos/{n}.json", json.dumps(caso.__dict__).encode())
             eventos.append(("caso", caso.__dict__))
     for tipo, datos in eventos:
         _emitir(tipo, prueba_id, datos)
-    todos = [h for _, _, hs in chequeos for h in hs]
+    todos = [h for _, _, _, hs in chequeos for h in hs]
     sev = Counter(h.severidad for h in todos)
     return (
         f"{len(chequeos)} chequeos, {len(todos)} hallazgos "
@@ -250,16 +295,28 @@ def _cabeceras_crudas(r: Respuesta) -> str:
 def _tls(url: str) -> Chequeo:
     info = leer_tls(urlsplit(url).hostname or "")
     return (
+        "CONF-TLS",
         "TLS y certificado",
         [f"Conectar a {url} por TLS"],
         evaluar_tls(url, info, datetime.now(UTC)),
     )
 
 
+def _https(url: str, hosts: frozenset[str]) -> Chequeo:
+    """La version http:// del sitio debe redirigir a https (puerto 80 cerrado = paso)."""
+    http = "http://" + url.split("://", 1)[1]
+    try:
+        r: Respuesta | None = obtener(http, hosts)
+    except ErrorRed:
+        r = None
+    return ("CONF-HTTPS", "Redirección de HTTP a HTTPS", [f"GET {http}"], chequear_https(http, r))
+
+
 @_seguro
 def analizar_http(prueba_id: str, url: str) -> str:
-    """Analiza pasivamente una URL: TLS/certificado, cabeceras de seguridad, cookies y
-    versiones expuestas. Registra solos los casos y hallazgos y guarda las cabeceras."""
+    """Analiza pasivamente una URL: TLS, HTTPS, cabeceras, cookies, versiones, CORS y el HTML
+    de la pagina (CSRF, login por HTTP, contenido mixto, SRI). Registra solos los casos y
+    hallazgos, guarda las cabeceras y devuelve las caracteristicas detectadas."""
     _validar_id(prueba_id)
     hosts = _hosts()
     validar_url(url, hosts)
@@ -270,24 +327,43 @@ def analizar_http(prueba_id: str, url: str) -> str:
         if chequeos:  # lo ya visto (p. ej. certificado invalido) se conserva
             _correr(prueba_id, chequeos)
         raise
-    if not chequeos and r.url.startswith("https://"):
-        chequeos.append(_tls(r.url))
     pasos = [f"GET {r.url}"]
+    if r.url.startswith("https://"):
+        if not chequeos:
+            chequeos.append(_tls(r.url))
+        chequeos.append(_https(r.url, hosts))
+    else:
+        chequeos.append(("CONF-HTTPS", "Uso de HTTPS", pasos, chequear_sin_https(r.url)))
     chequeos += [
-        ("Cabeceras de seguridad", pasos, chequear_cabeceras(r.url, r.cabeceras)),
-        ("Flags de cookies", pasos, chequear_cookies(r.url, r.set_cookies)),
-        ("Versiones expuestas en cabeceras", pasos, chequear_banner(r.url, r.cabeceras)),
+        ("CONF-CABECERAS", "Cabeceras de seguridad", pasos, chequear_cabeceras(r.url, r.cabeceras)),
+        ("SESS-COOKIES", "Flags de cookies", pasos, chequear_cookies(r.url, r.set_cookies)),
+        ("CONF-VERSIONES", "Versiones expuestas", pasos, chequear_banner(r.url, r.cabeceras)),
     ]
+    try:
+        time.sleep(PAUSA_S)
+        rc = obtener(r.url, hosts, extra={"Origin": ORIGEN_PRUEBA})
+        pasos_cors = [f"GET {r.url} con Origin: {ORIGEN_PRUEBA}"]
+        chequeos.append(
+            ("CONF-CORS", "Política CORS", pasos_cors, chequear_cors(r.url, rc.cabeceras))
+        )
+    except ErrorRed:
+        pass  # sin respuesta: CORS queda "no probado" en la cobertura
+    detectado: set[str] = set()
+    if "html" in r.cabeceras.get("content-type", "html"):
+        res, detectado = analizar_html(r.url, r.cuerpo)
+        nombres = {c.id: c.titulo for c in plan({"login", "formularios"})}
+        chequeos += [(cid, nombres[cid], pasos, hs) for cid, hs in res.items()]
     with _lock:
         n = len(_listar(f"qa/{prueba_id}/evidencia/")) + 1
         _poner(f"qa/{prueba_id}/evidencia/cabeceras-{n}.txt", _cabeceras_crudas(r).encode())
-    return _correr(prueba_id, chequeos)
+    resumen = _correr(prueba_id, chequeos)
+    return f"{resumen}\ndetectado: {', '.join(sorted(detectado)) or 'nada'}"
 
 
 @_seguro
 def chequear_rutas(prueba_id: str, url: str) -> str:
-    """GET de solo lectura a rutas sensibles conocidas (.git, .env, listados, security.txt)
-    del sitio de `url`. Registra solos los casos y hallazgos."""
+    """GET de solo lectura a rutas sensibles conocidas (.git, .env, listados, security.txt) y
+    a una ruta inexistente (detalle tecnico en errores). Registra solos casos y hallazgos."""
     _validar_id(prueba_id)
     hosts = _hosts()
     validar_url(url, hosts)
@@ -303,5 +379,15 @@ def chequear_rutas(prueba_id: str, url: str) -> str:
             errores += 1
             continue
         h = chequear_ruta(url, ruta, r)
-        chequeos.append((f"Ruta {ruta}", [f"GET {destino}"], [h] if h else []))
+        chequeos.append(("CONF-RUTAS", f"Ruta {ruta}", [f"GET {destino}"], [h] if h else []))
+    time.sleep(PAUSA_S)
+    inexistente = urljoin(url, f"/{uuid.uuid4().hex[:12]}-no-existe")
+    try:
+        r = obtener(inexistente, hosts)
+        pasos = [f"GET {inexistente}"]
+        chequeos.append(
+            ("CONF-ERRORES", "Página de error", pasos, chequear_errores(inexistente, r))
+        )
+    except ErrorRed:
+        errores += 1
     return _correr(prueba_id, chequeos) + (f"; {errores} rutas sin respuesta" if errores else "")

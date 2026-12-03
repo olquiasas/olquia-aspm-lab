@@ -16,6 +16,7 @@ mcp_servers:
       PATH: /opt/e2e/node_modules/.bin:/usr/local/bin:/usr/bin:/bin
 tools:
   - tools:preparar_target
+  - tools:planificar
   - tools:analizar_http
   - tools:chequear_rutas
   - tools:registrar_caso

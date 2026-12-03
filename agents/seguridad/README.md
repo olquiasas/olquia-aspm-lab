@@ -1,8 +1,14 @@
 # seguridad
 
-Subagente de pentest **pasivo y no destructivo** de una web por URL. Chequeos
-deterministas en `domain/seguridad_core/` (cabeceras, cookies, TLS, rutas sensibles) y,
-opcionalmente, reconocimiento del navegador con `e2e mcp` (CDP hacia `qa-browser`).
+Subagente de auditoría de seguridad **pasiva y no destructiva** de una web por URL, con
+lista de controles basada en OWASP WSTG (`domain/seguridad_core/catalogo.py`). Chequeos
+deterministas en `domain/seguridad_core/` (TLS, HTTPS, cabeceras, cookies, versiones, CORS,
+rutas sensibles, errores, HTML: CSRF, login por HTTP, contenido mixto, SRI) y
+reconocimiento del navegador con `e2e mcp` (CDP hacia `qa-browser`) para detectar qué tiene
+la app (login, formularios, api, pagos, subida de archivos). El informe trae resumen,
+cobertura por control (pasó / falló / no probado), hallazgos con cómo corregirlos y casos.
+Los controles activos (IDOR, XSS, SQLi, fuerza bruta...) quedan "no probado: requiere
+prueba activa (fase 2)".
 Guarda casos, hallazgos, evidencia e informe en Garage bajo `qa/<prueba_id>/`
 (prefijo `qa/` y eventos `caso`/`hallazgo`/`informe`: los usa la UI de proyectos).
 

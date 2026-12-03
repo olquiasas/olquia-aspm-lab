@@ -1,8 +1,13 @@
 from domain.seguridad_core.chequeos import (
+    ORIGEN_PRUEBA,
     chequear_banner,
     chequear_cabeceras,
     chequear_cookies,
+    chequear_cors,
+    chequear_errores,
+    chequear_https,
     chequear_ruta,
+    chequear_sin_https,
 )
 from domain.seguridad_core.http import Respuesta
 
@@ -100,3 +105,61 @@ def test_404_no_es_hallazgo_salvo_security_txt() -> None:
     h = chequear_ruta("https://e.com", sec, resp(404, b"", "text/html"))
     assert h and h.titulo == "Falta security.txt"
     assert chequear_ruta("https://e.com", sec, resp(200, b"Contact: x", "text/plain")) is None
+
+
+def test_https_redirige_ok_o_puerto_cerrado() -> None:
+    r = Respuesta("http://e.com/", 301, {}, [], b"", "https://e.com/")
+    assert chequear_https("http://e.com/", r) == []
+    assert chequear_https("http://e.com/", None) == []
+
+
+def test_http_sin_redireccion() -> None:
+    [h] = chequear_https("http://e.com/", resp(200, b"hola", "text/html"))
+    assert h.titulo == "HTTP no redirige a HTTPS" and h.severidad == "media"
+
+
+def test_sitio_sin_https() -> None:
+    assert chequear_sin_https("https://e.com/") == []
+    [h] = chequear_sin_https("http://e.com/")
+    assert h.severidad == "alta"
+
+
+def test_cors_refleja_origen() -> None:
+    cab = {"access-control-allow-origin": ORIGEN_PRUEBA, "access-control-allow-credentials": "true"}
+    [h] = chequear_cors("https://e.com", cab)
+    assert h.titulo == "CORS refleja cualquier origen con credenciales" and h.severidad == "alta"
+    [h] = chequear_cors("https://e.com", {"access-control-allow-origin": ORIGEN_PRUEBA})
+    assert h.severidad == "baja"
+
+
+def test_cors_comodin_y_sin_cors() -> None:
+    cab = {"access-control-allow-origin": "*", "access-control-allow-credentials": "true"}
+    assert (
+        chequear_cors("https://e.com", cab)[0].titulo == "CORS comodín combinado con credenciales"
+    )
+    assert chequear_cors("https://e.com", {"access-control-allow-origin": "*"}) == []
+    assert chequear_cors("https://e.com", {}) == []
+
+
+def test_errores_con_traza_sin_copiar_cuerpo() -> None:
+    cuerpo = b'Traceback (most recent call last):\n  File "/srv/app.py", SECRETO_DB=1'
+    [h] = chequear_errores("https://e.com/x", resp(500, cuerpo, "text/html"))
+    assert h.titulo == "Error con detalle técnico expuesto" and "traza de Python" in h.real
+    assert "SECRETO_DB" not in repr(h) and "/srv/app.py" not in repr(h)
+
+
+def test_errores_firmas_varias() -> None:
+    for cuerpo in (
+        b"<b>Fatal error</b>: Uncaught x in /var/www/a.php on line <b>3</b>",
+        b"SQLSTATE[42000]: Syntax error",
+        b"<h1>Whitelabel Error Page</h1>",
+        b"at Object.<anonymous> (/app/index.js:10:5)",
+        b"at com.acme.Main.run(Main.java:42)",
+    ):
+        assert chequear_errores("https://e.com/x", resp(500, cuerpo, "text/html")), cuerpo
+
+
+def test_error_generico_ok() -> None:
+    assert (
+        chequear_errores("https://e.com/x", resp(404, b"<h1>No encontrado</h1>", "text/html")) == []
+    )

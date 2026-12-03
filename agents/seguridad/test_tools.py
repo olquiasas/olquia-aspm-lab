@@ -211,7 +211,14 @@ def red(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return InfoTls("TLSv1.3", {"notAfter": "Jan  1 00:00:00 2099 GMT"}, None)
 
     def obtener(url: str, hosts: Any, *a: Any, **k: Any) -> Respuesta:
+        estado.setdefault("extra", []).append(k.get("extra"))
+        if url.startswith("http://e.com") and "http" not in estado["rutas"]:
+            return Respuesta(url, 301, {}, [], b"", "https://e.com/")
+        if k.get("extra") and "cors" in estado["rutas"]:
+            return estado["rutas"]["cors"]  # type: ignore[no-any-return]
         ruta = "/" + url.split("e.com/", 1)[1]
+        if ruta.endswith("-no-existe") and "error" in estado["rutas"]:
+            return estado["rutas"]["error"]  # type: ignore[no-any-return]
         return estado["rutas"].get(ruta) or Respuesta(
             url, 200, {"content-type": "text/html"}, [], b"<html>app</html>", None
         )
@@ -279,7 +286,7 @@ def test_chequear_rutas_spa_sin_hallazgos_y_con_pausa(
     )
     r = tools.chequear_rutas(PID, "https://e.com")
     assert "0 hallazgos" in r
-    assert red["sleeps"] == [PAUSA_S] * (len(RUTAS_SENSIBLES) - 1)
+    assert red["sleeps"] == [PAUSA_S] * len(RUTAS_SENSIBLES)  # entre rutas + ruta de error
 
 
 def test_chequear_rutas_git_expuesto(fake_store: FakeStore, red: dict[str, Any]) -> None:
@@ -298,3 +305,72 @@ def test_agente_seguridad_yaml_y_carga() -> None:
     assert cfg["require_approval"] == ["pedir_credencial"]
     assert "seguridad" in [a["name"] for a in load_subagents()]
     assert "qa" not in [a["name"] for a in load_subagents()]
+
+
+def _casos(store: FakeStore) -> list[dict[str, Any]]:
+    return [json.loads(store.get(k)) for k in store.keys if "/casos/" in k]
+
+
+def test_analizar_http_casos_llevan_control_y_detecta_login(
+    fake_store: FakeStore, red: dict[str, Any]
+) -> None:
+    html = b'<form method="post" action="/login"><input type="password" name="p"></form>'
+    red["resp"] = Respuesta("https://e.com/", 200, {"content-type": "text/html"}, [], html, None)
+    r = tools.analizar_http(PID, "https://e.com")
+    assert r.endswith("detectado: formularios, login")
+    controles = {c["control"] for c in _casos(fake_store)}
+    assert {"CONF-TLS", "CONF-HTTPS", "CONF-CABECERAS", "SESS-COOKIES", "CONF-CORS"} <= controles
+    assert {"SESS-CSRF", "ATHN-CANAL", "CLNT-SRI"} <= controles
+    hallazgos = [json.loads(fake_store.get(k)) for k in fake_store.keys if "/hallazgos/" in k]
+    assert all(h["control"] for h in hallazgos)
+    assert {"Origin": "https://auditoria-seguridad.invalid"} in red["extra"]
+
+
+def test_analizar_http_sin_redireccion_y_cors_reflejado(
+    fake_store: FakeStore, red: dict[str, Any]
+) -> None:
+    red["resp"] = _resp("https://e.com/")
+    red["rutas"]["http"] = Respuesta("http://e.com/", 200, {}, [], b"", None)
+    red["rutas"]["cors"] = _resp(
+        "https://e.com/",
+        {
+            "access-control-allow-origin": "https://auditoria-seguridad.invalid",
+            "access-control-allow-credentials": "true",
+        },
+    )
+    tools.analizar_http(PID, "https://e.com")
+    titulos = {
+        json.loads(fake_store.get(k))["titulo"] for k in fake_store.keys if "/hallazgos/" in k
+    }
+    assert {"HTTP no redirige a HTTPS", "CORS refleja cualquier origen con credenciales"} <= titulos
+
+
+def test_chequear_rutas_error_con_traza(fake_store: FakeStore, red: dict[str, Any]) -> None:
+    red["rutas"]["error"] = Respuesta(
+        "u", 500, {"content-type": "text/html"}, [], b"Traceback (most recent call last):", None
+    )
+    assert "media=1" in tools.chequear_rutas(PID, "https://e.com")
+    assert any(c["control"] == "CONF-ERRORES" for c in _casos(fake_store))
+
+
+def test_planificar_y_finalizar_con_cobertura(fake_store: FakeStore, red: dict[str, Any]) -> None:
+    plan = tools.planificar(PID, ["login"])
+    assert "ATHZ-IDOR [activo]" in plan and "CONF-TLS [pasivo]" in plan
+    red["resp"] = _resp("https://e.com/")
+    tools.analizar_http(PID, "https://e.com")
+    md = fake_store.get(tools.finalizar_prueba(PID, "https://e.com"))
+    assert "Características: login." in md and "## Cobertura" in md
+    assert "requiere prueba activa (fase 2)" in md and "**Cómo corregir:**" in md
+
+
+def test_planificar_rechaza_caracteristica_desconocida(fake_store: FakeStore) -> None:
+    assert tools.planificar(PID, ["magia"]).startswith("Error: Características desconocidas")
+    assert not fake_store.keys
+
+
+def test_registrar_con_control(fake_store: FakeStore, fake_mcp: FakeCall) -> None:
+    assert tools.registrar_caso(PID, "t", ["a"], "paso", control="NO-EXISTE").startswith("Error:")
+    tools.registrar_caso(PID, "Login", ["a"], "paso", control="ATHN-CANAL")
+    tools.registrar_hallazgo(PID, "t", "baja", ["a"], "e", "r", "u", control="CONF-MIXTO")
+    assert _casos(fake_store)[0]["control"] == "ATHN-CANAL"
+    assert json.loads(fake_store.get(f"qa/{PID}/hallazgos/1.json"))["control"] == "CONF-MIXTO"

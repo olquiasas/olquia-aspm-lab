@@ -63,9 +63,11 @@ def obtener(
     hosts_permitidos: frozenset[str] = frozenset(),
     timeout: float = 10.0,
     max_bytes: int = MAX_BYTES,
+    extra: dict[str, str] | None = None,
 ) -> Respuesta:
     validar_url(url, hosts_permitidos)
-    req = urllib.request.Request(url, headers={"User-Agent": "seguridad-pasivo/1.0"})  # noqa: S310
+    cab = {"User-Agent": "seguridad-pasivo/1.0", **(extra or {})}
+    req = urllib.request.Request(url, headers=cab)  # noqa: S310
     try:
         with _OPENER.open(req, timeout=timeout) as r:
             return _armar(url, r.status, r.headers, r.read(max_bytes))

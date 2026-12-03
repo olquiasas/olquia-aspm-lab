@@ -1,6 +1,7 @@
-"""Persistencia del agente QA en Postgres: proyectos, sus conversaciones y los resultados
-(hallazgos, casos, tests, informe) de cada una. Los archivos (capturas, informe.md,
-.e2e.ts) siguen en Garage; la conversacion en si la guarda el server de LangGraph.
+"""Persistencia de los proyectos del agente `seguridad` en Postgres (tablas `qa_*` por
+historia): proyectos, sus conversaciones y los resultados (hallazgos, casos, informe) de
+cada una. Los archivos (capturas, evidencia, informe.md) siguen en Garage;
+la conversacion en si la guarda el server de LangGraph.
 """
 
 from __future__ import annotations
