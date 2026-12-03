@@ -9,6 +9,7 @@ export type Proyecto = {
   nombre: string
   url: string
   contexto: string
+  pruebas_activas?: boolean
   creado: string
   conversaciones?: Conversacion[] | number
   acceso?: boolean
@@ -29,9 +30,9 @@ async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
 export const api = {
   proyectos: () => pedir<Proyecto[]>('/qa/proyectos'),
   proyecto: (id: number) => pedir<Proyecto & { conversaciones: Conversacion[] }>(`/qa/proyectos/${id}`),
-  crearProyecto: (p: { nombre: string; url: string; contexto: string }) =>
+  crearProyecto: (p: { nombre: string; url: string; contexto: string; pruebas_activas: boolean }) =>
     pedir<Proyecto>('/qa/proyectos', { method: 'POST', body: JSON.stringify(p) }),
-  editarProyecto: (id: number, p: { nombre: string; url: string; contexto: string }) =>
+  editarProyecto: (id: number, p: { nombre: string; url: string; contexto: string; pruebas_activas: boolean }) =>
     pedir<Proyecto>(`/qa/proyectos/${id}`, { method: 'PATCH', body: JSON.stringify(p) }),
   // Primero los hilos de LangGraph (se pierde la lista al borrar el proyecto); uno ya borrado no frena.
   borrarProyecto: async (id: number) => {

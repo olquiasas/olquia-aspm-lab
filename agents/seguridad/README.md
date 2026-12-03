@@ -7,8 +7,12 @@ rutas sensibles, errores, HTML: CSRF, login por HTTP, contenido mixto, SRI) y
 reconocimiento del navegador con `e2e mcp` (CDP hacia `qa-browser`) para detectar qué tiene
 la app (login, formularios, api, pagos, subida de archivos). El informe trae resumen,
 cobertura por control (pasó / falló / no probado), hallazgos con cómo corregirlos y casos.
-Los controles activos (IDOR, XSS, SQLi, fuerza bruta...) quedan "no probado: requiere
-prueba activa (fase 2)".
+Los controles activos de validación de entrada (XSS/SQLi reflejado) se prueban solo si el
+proyecto habilita las **pruebas activas** (checkbox al crear el proyecto, apagado por
+defecto) y tras aprobación humana por prueba, con un marcador inerte por GET
+(`probar_validacion_entrada`). IDOR y roles quedan "no probado: requiere una segunda
+cuenta"; enumeración de usuarios, límite de login y sesión quedan pendientes por requerir
+envío del formulario de login (ver la spec de fase 2).
 Guarda casos, hallazgos, evidencia e informe en Garage bajo `qa/<prueba_id>/`
 (prefijo `qa/` y eventos `caso`/`hallazgo`/`informe`: los usa la UI de proyectos).
 

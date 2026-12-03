@@ -22,12 +22,20 @@ class Control:
     requiere: str | None  # caracteristica que hace aplicable el control; None = siempre
     wstg: str
     remediacion: str
+    dos_cuentas: bool = False  # el control solo se verifica con una segunda cuenta
 
 
 def _c(
-    id: str, cat: str, titulo: str, modo: str, requiere: str | None, wstg: str, rem: str
+    id: str,
+    cat: str,
+    titulo: str,
+    modo: str,
+    requiere: str | None,
+    wstg: str,
+    rem: str,
+    dos_cuentas: bool = False,
 ) -> Control:
-    return Control(id, cat, titulo, modo, requiere, wstg, rem)  # type: ignore[arg-type]
+    return Control(id, cat, titulo, modo, requiere, wstg, rem, dos_cuentas)  # type: ignore[arg-type]
 
 
 CONTROLES: tuple[Control, ...] = (
@@ -186,6 +194,7 @@ CONTROLES: tuple[Control, ...] = (
         "login",
         "WSTG-ATHZ-04",
         "Verificar en el servidor que cada objeto pedido pertenece al usuario autenticado.",
+        True,
     ),
     _c(
         "ATHZ-ROLES",
@@ -195,6 +204,7 @@ CONTROLES: tuple[Control, ...] = (
         "login",
         "WSTG-ATHZ-03",
         "Aplicar control de acceso por rol en cada endpoint del servidor, no solo ocultando la interfaz.",
+        True,
     ),
     _c(
         "INPV-XSS",

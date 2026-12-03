@@ -20,8 +20,11 @@ CREATE TABLE IF NOT EXISTS qa_proyecto (
     nombre TEXT NOT NULL UNIQUE,
     url TEXT NOT NULL DEFAULT '',
     contexto TEXT NOT NULL DEFAULT '',
+    pruebas_activas BOOLEAN NOT NULL DEFAULT false,
     creado TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Migracion para bases creadas antes de la fase 2.
+ALTER TABLE qa_proyecto ADD COLUMN IF NOT EXISTS pruebas_activas BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS qa_conversacion (
     thread_id TEXT PRIMARY KEY,
     proyecto_id BIGINT NOT NULL REFERENCES qa_proyecto(id) ON DELETE CASCADE,
@@ -59,11 +62,14 @@ def _crear_esquema() -> None:
         conn.execute(_ESQUEMA)
 
 
-def crear_proyecto(nombre: str, url: str = "", contexto: str = "") -> dict[str, Any]:
+def crear_proyecto(
+    nombre: str, url: str = "", contexto: str = "", pruebas_activas: bool = False
+) -> dict[str, Any]:
     with _conectar() as conn:
         fila = conn.execute(
-            "INSERT INTO qa_proyecto (nombre, url, contexto) VALUES (%s, %s, %s) RETURNING *",
-            (nombre, url, contexto),
+            "INSERT INTO qa_proyecto (nombre, url, contexto, pruebas_activas)"
+            " VALUES (%s, %s, %s, %s) RETURNING *",
+            (nombre, url, contexto, pruebas_activas),
         ).fetchone()
     assert fila is not None
     return fila
@@ -100,12 +106,13 @@ def proyecto(proyecto_id: int) -> dict[str, Any] | None:
 
 
 def editar_proyecto(
-    proyecto_id: int, nombre: str, url: str, contexto: str
+    proyecto_id: int, nombre: str, url: str, contexto: str, pruebas_activas: bool
 ) -> dict[str, Any] | None:
     with _conectar() as conn:
         return conn.execute(
-            "UPDATE qa_proyecto SET nombre = %s, url = %s, contexto = %s WHERE id = %s RETURNING *",
-            (nombre, url, contexto, proyecto_id),
+            "UPDATE qa_proyecto SET nombre = %s, url = %s, contexto = %s, pruebas_activas = %s"
+            " WHERE id = %s RETURNING *",
+            (nombre, url, contexto, pruebas_activas, proyecto_id),
         ).fetchone()
 
 

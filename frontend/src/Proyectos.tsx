@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api, type Proyecto } from './api'
-import { Lock, Pencil, Trash2 } from 'lucide-react'
+import { Lock, Pencil, ShieldAlert, Trash2 } from 'lucide-react'
 import BotonTema from './Tema'
 
-type Datos = { nombre: string; url: string; contexto: string; usuario: string; clave: string; quitar?: boolean }
-const VACIO: Datos = { nombre: '', url: '', contexto: '', usuario: '', clave: '' }
+type Datos = { nombre: string; url: string; contexto: string; pruebas_activas: boolean; usuario: string; clave: string; quitar?: boolean }
+const VACIO: Datos = { nombre: '', url: '', contexto: '', pruebas_activas: false, usuario: '', clave: '' }
 
 // Mismo formulario para crear y editar
 function FormProyecto(props: {
@@ -42,6 +42,17 @@ function FormProyecto(props: {
         value={form.contexto}
         onChange={(e) => setForm({ ...form, contexto: e.target.value })}
       />
+      <label className="activas">
+        <input
+          type="checkbox"
+          checked={form.pruebas_activas}
+          onChange={(e) => setForm({ ...form, pruebas_activas: e.target.checked })}
+        />
+        <span>
+          <ShieldAlert size={13} /> Permitir pruebas activas en este sitio
+          <small>Solo en webs propias o con permiso. Envía peticiones de prueba al sitio; el agente pide tu aprobación antes de cada una.</small>
+        </span>
+      </label>
       <fieldset className="acceso">
         <legend>
           <Lock size={13} /> Acceso (opcional, si la app tiene login)
@@ -150,7 +161,7 @@ export default function Proyectos() {
           editando === p.id ? (
             <FormProyecto
               key={p.id}
-              inicial={{ nombre: p.nombre, url: p.url, contexto: p.contexto, usuario: p.acceso_usuario ?? '', clave: '' }}
+              inicial={{ nombre: p.nombre, url: p.url, contexto: p.contexto, pruebas_activas: !!p.pruebas_activas, usuario: p.acceso_usuario ?? '', clave: '' }}
               conAcceso={p.acceso}
               titulo="Editar proyecto"
               boton="Guardar"
@@ -163,6 +174,7 @@ export default function Proyectos() {
                 <b>
                   {p.nombre}
                   {p.acceso && <Lock size={13} className="candado" aria-label="Con acceso configurado" />}
+                {p.pruebas_activas && <ShieldAlert size={13} className="candado" aria-label="Pruebas activas habilitadas" />}
                 </b>
                 <small>{p.url || 'Sin URL'}</small>
                 {p.contexto && <p>{p.contexto}</p>}

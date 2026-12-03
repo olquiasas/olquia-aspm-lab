@@ -302,7 +302,7 @@ def test_agente_seguridad_yaml_y_carga() -> None:
     cfg = yaml.safe_load((AGENT_DIR / "agent.yaml").read_text())
     for ref in cfg["tools"]:
         assert callable(getattr(tools, ref.split(":")[1]))
-    assert cfg["require_approval"] == ["pedir_credencial"]
+    assert cfg["require_approval"] == ["pedir_credencial", "pedir_aprobacion"]
     assert "seguridad" in [a["name"] for a in load_subagents()]
     assert "qa" not in [a["name"] for a in load_subagents()]
 
@@ -360,7 +360,7 @@ def test_planificar_y_finalizar_con_cobertura(fake_store: FakeStore, red: dict[s
     tools.analizar_http(PID, "https://e.com")
     md = fake_store.get(tools.finalizar_prueba(PID, "https://e.com"))
     assert "Características: login." in md and "## Cobertura" in md
-    assert "requiere prueba activa (fase 2)" in md and "**Cómo corregir:**" in md
+    assert "desactivada en este proyecto" in md and "**Cómo corregir:**" in md
 
 
 def test_planificar_rechaza_caracteristica_desconocida(fake_store: FakeStore) -> None:
@@ -374,3 +374,57 @@ def test_registrar_con_control(fake_store: FakeStore, fake_mcp: FakeCall) -> Non
     tools.registrar_hallazgo(PID, "t", "baja", ["a"], "e", "r", "u", control="CONF-MIXTO")
     assert _casos(fake_store)[0]["control"] == "ATHN-CANAL"
     assert json.loads(fake_store.get(f"qa/{PID}/hallazgos/1.json"))["control"] == "CONF-MIXTO"
+
+
+# --- Fase 2: pruebas activas ---
+
+
+@pytest.fixture
+def modo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    from domain.qa_core import config
+
+    monkeypatch.setattr(config, "ARCHIVO_MODO", tmp_path / "modo.json")
+    return config
+
+
+def test_pruebas_activas_desactivadas_no_tocan_red(
+    fake_store: FakeStore, modo: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modo.escribir_modo_activo(False)
+
+    def no_red(*a: Any, **k: Any) -> Any:
+        raise AssertionError("no debe tocar la red con el gate apagado")
+
+    monkeypatch.setattr(tools, "obtener", no_red)
+    monkeypatch.setenv("QA_HOSTS_PERMITIDOS", "e.com")
+    r = tools.probar_validacion_entrada(PID, "https://e.com/b")
+    assert r == "Pruebas activas desactivadas para este proyecto"
+    assert not fake_store.keys
+
+
+def test_pruebas_activas_xss_reflejado(
+    fake_store: FakeStore, modo: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modo.escribir_modo_activo(True)
+    monkeypatch.setenv("QA_HOSTS_PERMITIDOS", "e.com")
+    from urllib.parse import unquote
+
+    from domain.seguridad_core.activa import SONDA_REFLEJO
+
+    def obtener(url: str, hosts: Any, *a: Any, **k: Any) -> Respuesta:
+        crudo = unquote(url)
+        cuerpo = f"eco {SONDA_REFLEJO}".encode() if SONDA_REFLEJO in crudo else b"nada"
+        return Respuesta(url, 200, {"content-type": "text/html"}, [], cuerpo, None)
+
+    monkeypatch.setattr(tools, "obtener", obtener)
+    r = tools.probar_validacion_entrada(PID, "https://e.com/b", parametro="q")
+    assert "alta=1" in r  # un hallazgo de severidad alta
+    hs = [k for k in fake_store.keys if "/hallazgos/" in k]
+    titulos = {json.loads(fake_store.get(k))["titulo"] for k in hs}
+    assert any(x.startswith("Posible XSS reflejado") for x in titulos)
+    controles = {c["control"] for c in _casos(fake_store)}
+    assert {"INPV-XSS", "INPV-SQLI"} <= controles
+
+
+def test_pedir_aprobacion() -> None:
+    assert tools.pedir_aprobacion("probar XSS en /buscar") == "aprobado"

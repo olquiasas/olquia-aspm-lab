@@ -12,6 +12,8 @@ _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 # Credencial del proyecto activo para `type_secret("app")`. Fuera de /opt/e2e (la raiz de e2e)
 # para que `upload` no pueda mandarla a la pagina; el agente no tiene acceso a disco.
 ARCHIVO_ACCESO = Path(os.environ.get("QA_ACCESO_ARCHIVO", "/tmp/qa-acceso.json"))  # noqa: S108
+# Flag del proyecto activo: habilita las pruebas activas del agente `seguridad`.
+ARCHIVO_MODO = Path(os.environ.get("QA_MODO_ARCHIVO", "/tmp/qa-modo.json"))  # noqa: S108
 
 # Chrome rechaza CDP con Host que no sea IP: el config resuelve el nombre a IP.
 _PLANTILLA = """import { lookup } from 'node:dns/promises';
@@ -74,3 +76,16 @@ def usuario_acceso() -> str | None:
         return str(json.loads(ARCHIVO_ACCESO.read_text(encoding="utf-8"))["usuario"])
     except (OSError, ValueError, KeyError):
         return None
+
+
+def escribir_modo_activo(activo: bool) -> None:
+    """Deja el flag de pruebas activas del proyecto en curso (lo lee el agente)."""
+    ARCHIVO_MODO.write_text(json.dumps({"pruebas_activas": bool(activo)}), encoding="utf-8")
+
+
+def pruebas_activas() -> bool:
+    """True solo si el proyecto activo habilito las pruebas activas. Ante la duda, False."""
+    try:
+        return bool(json.loads(ARCHIVO_MODO.read_text(encoding="utf-8"))["pruebas_activas"])
+    except (OSError, ValueError, KeyError):
+        return False

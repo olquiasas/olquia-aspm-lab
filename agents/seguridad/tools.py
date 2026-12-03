@@ -19,12 +19,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
-from domain.qa_core.config import generar_config, usuario_acceso
+from domain.qa_core.config import generar_config, pruebas_activas, usuario_acceso
 from domain.qa_core.evidencia import extraer_imagen, siguiente_numero
 from domain.qa_core.informe import Caso, Hallazgo
 from domain.qa_core.url import UrlRechazada, parsear_hosts, validar_url
+from domain.seguridad_core import activa
 from domain.seguridad_core.catalogo import control, plan, validar_caracteristicas
 from domain.seguridad_core.chequeos import (
     ORIGEN_PRUEBA,
@@ -222,7 +223,7 @@ def finalizar_prueba(prueba_id: str, url: str) -> str:
     ]
     casos = [Caso(**_leer_json(k)) for k in _listar(f"qa/{prueba_id}/casos/")]
     key = f"qa/{prueba_id}/informe.md"
-    md = informe_seguridad(url, _caracteristicas(prueba_id), hallazgos, casos)
+    md = informe_seguridad(url, _caracteristicas(prueba_id), hallazgos, casos, pruebas_activas())
     _poner(key, md.encode())
     _emitir("informe", prueba_id, {"key": key, "markdown": md})
     return key
@@ -391,3 +392,60 @@ def chequear_rutas(prueba_id: str, url: str) -> str:
     except ErrorRed:
         errores += 1
     return _correr(prueba_id, chequeos) + (f"; {errores} rutas sin respuesta" if errores else "")
+
+
+# --- Fase 2: pruebas activas (solo si el proyecto las habilita; aprobacion por prueba) ---
+
+_PARAMS_PRUEBA = ("q", "search", "buscar", "s", "query", "id", "nombre", "name")
+
+
+def _gate() -> str | None:
+    """None si se puede probar activamente; si no, el texto de error que ve el agente."""
+    return None if pruebas_activas() else "Pruebas activas desactivadas para este proyecto"
+
+
+def pedir_aprobacion(accion: str) -> str:
+    """Pide aprobacion humana antes de una prueba activa (deepagents pausa antes de correrla).
+    Llamar sola, en un mensaje sin otras tool calls, y esperar el resultado."""
+    return "aprobado"
+
+
+def _param(url: str, nombre: str, valor: str) -> str:
+    sep = "&" if urlsplit(url).query else "?"
+    return f"{url}{sep}{nombre}={quote(valor)}"
+
+
+@_seguro
+def probar_validacion_entrada(prueba_id: str, url: str, parametro: str | None = None) -> str:
+    """Prueba activa (requiere aprobacion): envia un marcador inerte en un parametro GET y
+    observa si la app lo refleja sin codificar (XSS) o devuelve un error de base de datos
+    (SQLi). No envia formularios ni modifica datos. parametro: el nombre a sondear (si no,
+    se prueban nombres comunes)."""
+    _validar_id(prueba_id)
+    if (m := _gate()) is not None:
+        return m
+    hosts = _hosts()
+    validar_url(url, hosts)
+    nombres = [parametro] if parametro else list(_PARAMS_PRUEBA)
+    chequeos: list[Chequeo] = []
+    for nombre in nombres:
+        destino = _param(url, nombre, activa.SONDA_REFLEJO)
+        try:
+            r = obtener(destino, hosts)
+        except ErrorRed:
+            continue
+        ct = r.cabeceras.get("content-type", "")
+        hx = activa.evaluar_reflejo(r.url, nombre, r.cuerpo, ct)
+        chequeos.append(("INPV-XSS", f"XSS reflejado en {nombre!r}", [f"GET {destino}"], hx))
+        time.sleep(PAUSA_S)
+        d2 = _param(url, nombre, activa.SONDA_SQL)
+        try:
+            r2 = obtener(d2, hosts)
+        except ErrorRed:
+            continue
+        hs = activa.evaluar_error_sql(r2.url, nombre, r2.cuerpo)
+        chequeos.append(("INPV-SQLI", f"Inyección SQL en {nombre!r}", [f"GET {d2}"], hs))
+        time.sleep(PAUSA_S)
+        if parametro is None and (hx or hs):
+            break  # con un parametro vulnerable alcanza; no barrer el resto
+    return _correr(prueba_id, chequeos) if chequeos else "No se pudo probar ningún parámetro"

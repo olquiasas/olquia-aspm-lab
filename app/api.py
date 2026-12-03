@@ -23,6 +23,11 @@ from domain.qa_core import config as e2e_config
 from infra import qa_db
 from infra.object_store import get_object_store
 
+
+def _activas(cuerpo: dict[str, Any]) -> bool:
+    return bool(cuerpo.get("pruebas_activas"))
+
+
 # Solo artefactos de una prueba: qa/<prueba_id>/<carpeta>/<archivo>, sin "..".
 _KEY = re.compile(r"^qa/[0-9a-f]{12}/[a-z]+/[A-Za-z0-9._-]+$|^qa/[0-9a-f]{12}/informe\.md$")
 
@@ -48,7 +53,11 @@ async def crear_proyecto(request: Request) -> Response:
         return _json({"error": "El proyecto necesita un nombre"}, 400)
     try:
         p = await run_in_threadpool(
-            qa_db.crear_proyecto, nombre, _texto(cuerpo, "url"), _texto(cuerpo, "contexto")
+            qa_db.crear_proyecto,
+            nombre,
+            _texto(cuerpo, "url"),
+            _texto(cuerpo, "contexto"),
+            _activas(cuerpo),
         )
     except psycopg.errors.UniqueViolation:
         return _json({"error": f"Ya existe un proyecto llamado {nombre!r}"}, 409)
@@ -72,6 +81,7 @@ async def editar_proyecto(request: Request) -> Response:
             nombre,
             _texto(cuerpo, "url"),
             _texto(cuerpo, "contexto"),
+            _activas(cuerpo),
         )
     except psycopg.errors.UniqueViolation:
         return _json({"error": f"Ya existe un proyecto llamado {nombre!r}"}, 409)
@@ -133,14 +143,19 @@ def borrar_acceso(request: Request) -> Response:
 
 
 def activar(request: Request) -> Response:
-    """Antes de cada mensaje: deja para e2e la credencial de este proyecto, o ninguna.
-    ponytail: un archivo para todo el server (una prueba a la vez, como el config de e2e)."""
-    a = qa_db.acceso(request.path_params["id"])
+    """Antes de cada mensaje: deja para el server la credencial y el flag de pruebas activas
+    de este proyecto (o ninguna). ponytail: un archivo por server (una prueba a la vez)."""
+    pid = request.path_params["id"]
+    p = qa_db.proyecto(pid)
+    if p is None:
+        return _json({"error": "Proyecto no encontrado"}, 404)
+    a = qa_db.acceso(pid)
     if a:
         e2e_config.escribir_acceso(a["usuario"], a["clave"])
     else:
         e2e_config.borrar_acceso()
-    return _json({"acceso": a is not None})
+    e2e_config.escribir_modo_activo(bool(p["pruebas_activas"]))
+    return _json({"acceso": a is not None, "pruebas_activas": bool(p["pruebas_activas"])})
 
 
 def eventos(request: Request) -> Response:

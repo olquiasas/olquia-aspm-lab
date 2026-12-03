@@ -13,11 +13,28 @@ def test_cobertura_estados() -> None:
         Caso("Cab", ["a"], "fallo", "Falta HSTS", "CONF-CABECERAS"),
         Caso("Cab2", ["a"], "paso", None, "CONF-CABECERAS"),
     ]
-    estados = {c.id: (e, n) for c, e, n in cobertura(plan({"login"}), casos)}
+    estados = {c.id: (e, n) for c, e, n in cobertura(plan({"login", "formularios"}), casos)}
     assert estados["CONF-TLS"] == ("pasó", "")
     assert estados["CONF-CABECERAS"] == ("falló", "")
-    assert estados["ATHZ-IDOR"] == ("no probado", "requiere prueba activa (fase 2)")
+    assert estados["ATHZ-IDOR"] == ("no probado", "requiere una segunda cuenta de usuario")
+    assert estados["INPV-XSS"] == (
+        "no probado",
+        "requiere prueba activa (desactivada en este proyecto)",
+    )
     assert estados["CONF-CORS"] == ("no probado", "no ejecutado en esta auditoría")
+
+
+def test_cobertura_activas_habilitadas_cambia_motivo() -> None:
+    estados = {c.id: n for c, e, n in cobertura(plan({"formularios"}), [], activas=True)}
+    assert estados["INPV-XSS"] == "prueba activa no ejecutada"
+
+
+def test_cobertura_activa_ejecutada_pasa() -> None:
+    from domain.qa_core.informe import Caso
+
+    casos = [Caso("XSS", ["a"], "paso", None, "INPV-XSS")]
+    estados = {c.id: e for c, e, _ in cobertura(plan({"formularios"}), casos, activas=True)}
+    assert estados["INPV-XSS"] == "pasó"
 
 
 def test_informe_resumen_cobertura_y_remediacion_ordenado() -> None:

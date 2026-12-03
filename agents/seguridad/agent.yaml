@@ -21,6 +21,8 @@ tools:
   - tools:chequear_rutas
   - tools:registrar_caso
   - tools:registrar_hallazgo
+  - tools:probar_validacion_entrada
+  - tools:pedir_aprobacion
   - tools:finalizar_prueba
   - tools:pedir_credencial
 # La skill viene con la dependencia e2e (misma version que corre): sin copia propia.
@@ -29,3 +31,5 @@ skills: /opt/e2e/node_modules/e2e/skills
 # muestra un formulario de clave en vez de aprobar/rechazar.
 require_approval:
   - pedir_credencial
+  # Cada prueba activa pausa para aprobacion humana antes de ejecutarse.
+  - pedir_aprobacion

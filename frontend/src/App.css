@@ -322,3 +322,6 @@ fieldset.acceso small, .credencial small { color: var(--muted); font-size: 12px;
 .candado { margin-left: 6px; vertical-align: -1px; color: var(--muted); }
 .credencial { display: flex; flex-direction: column; gap: 8px; }
 .credencial p { margin: 0; }
+.activas { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.activas span { display: flex; flex-direction: column; gap: 2px; }
+.activas small { color: var(--muted); }
