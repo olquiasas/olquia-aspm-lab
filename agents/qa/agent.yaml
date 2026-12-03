@@ -1,0 +1,31 @@
+name: qa
+description: >
+  Prueba una web a partir de su URL: explora, encuentra bugs, documenta casos y
+  hallazgos con evidencia y genera tests e2e. Usar cuando el usuario pida probar,
+  testear o hacer QA de una URL o sitio web.
+prompt: prompt.md
+mcp_servers:
+  e2e:
+    transport: stdio
+    command: e2e
+    args: ["mcp", "--config", "/opt/e2e/pruebas/actual/e2e.config.ts"]
+    cwd: /opt/e2e
+    env:
+      E2E_TELEMETRY_DISABLED: "1"
+      PATH: /opt/e2e/node_modules/.bin:/usr/local/bin:/usr/bin:/bin
+tools:
+  - tools:preparar_target
+  - tools:registrar_caso
+  - tools:registrar_hallazgo
+  - tools:guardar_test
+  - tools:finalizar_prueba
+  - tools:pedir_aprobacion
+  - tools:pedir_credencial
+# La skill viene con la dependencia e2e (misma version que corre): sin copia propia.
+skills: /opt/e2e/node_modules/e2e/skills
+# pedir_aprobacion pausa antes de ejecutarse (ver "Reglas" de prompt.md): el prompt
+# obliga a llamarla sola, antes de cualquier accion con efecto.
+require_approval:
+  - pedir_aprobacion
+  # pedir_credencial: la consola muestra un formulario de clave en vez de aprobar/rechazar
+  - pedir_credencial

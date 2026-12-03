@@ -1,0 +1,268 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.app
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://agent:agent@postgres:5432/agents}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    tty: true
+    stdin_open: true
+
+  postgres:
+    # pgvector/pgvector (no el postgres:16-alpine oficial): trae la extension
+    # `vector` precompilada, la necesita rag/store.py.
+    image: pgvector/pgvector:pg16
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-agent}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-agent}
+      - POSTGRES_DB=${POSTGRES_DB:-agents}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agent}"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # Contenedor sin red y sin acceso a docker.sock para ejecutar codigo puntual.
+  # Se invoca puntualmente (`docker compose run sandbox ...`), no arranca con `make run`.
+  sandbox:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.sandbox
+    network_mode: "none"
+    profiles: ["sandbox"]
+
+  # Opcional. Activar con COMPOSE_PROFILES=redis en .env. Cache/rate-limit/sesion
+  # corta: infra generica, ningun agente la usa todavia (ver infra/README.md).
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    profiles: ["redis"]
+
+  # Opcional. Mismo profile "redis": COMPOSE_PROFILES=redis levanta redis + worker
+  # juntos. Cola de trabajos generica (RQ): no define que trabajos existen, eso lo
+  # decide quien encola (`infra/queue.py`). Ver infra/README.md.
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.app
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    env_file:
+      - .env
+    command: ["uv", "run", "rq", "worker", "--url", "${REDIS_URL:-redis://redis:6379/0}", "default"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    profiles: ["redis"]
+
+  # Opcional. Activar con COMPOSE_PROFILES=qdrant en .env. Vector store dedicado,
+  # alternativa a pgvector (rag/) para quien necesite mas escala/features de
+  # busqueda. Infra generica: ningun agente la usa todavia.
+  qdrant:
+    # Pin alineado con qdrant-client en pyproject.toml (protocolo cliente/servidor
+    # debe ir en la misma minor). Ver docs/open-questions.md si se actualiza uno sin el otro.
+    image: qdrant/qdrant:v1.19.1
+    volumes:
+      - qdrant_data:/qdrant/storage
+    profiles: ["qdrant"]
+
+  # Opcional. Activar con COMPOSE_PROFILES=garage en .env. Almacenamiento de
+  # objetos S3-compatible: infra generica; el agente QA lo usa para informes y capturas.
+  # Garage (Apache-2.0, self-hosted) en vez de MinIO: la imagen oficial
+  # minio/minio dejo de publicarse gratis en Docker Hub/quay.io desde
+  # 2025-10-15 (paso a licencia AGPL solo-fuente/suscripcion).
+  garage:
+    image: dxflrs/garage:v2.3.0
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      # Garage exige access key >=8 caracteres y secret key >=16.
+      - GARAGE_DEFAULT_ACCESS_KEY=${S3_ACCESS_KEY:-agent-access-key}
+      - GARAGE_DEFAULT_SECRET_KEY=${S3_SECRET_KEY:-agentagent-secret}
+      - GARAGE_DEFAULT_BUCKET=${S3_DEFAULT_BUCKET:-default}
+    volumes:
+      - ./docker/garage/garage.toml:/etc/garage.toml:ro
+      - garage_data:/data
+    profiles: ["garage"]
+
+  # Opcional. Activar con COMPOSE_PROFILES=langfuse en .env.
+  # TODO(verificar): version/receta oficial self-host de langfuse compatible solo-Postgres,
+  # ver docs/open-questions.md.
+  langfuse:
+    image: langfuse/langfuse:2
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD:-agent}@postgres:5432/${POSTGRES_DB:-agents}
+      - NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET:-changeme}
+      - SALT=${LANGFUSE_SALT:-changeme}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    profiles: ["langfuse"]
+
+  # Opcional. Activar con COMPOSE_PROFILES=traefik en .env. Reverse proxy hacia
+  # `app`: NO funciona todavia porque app/main.py no expone HTTP (llega en la
+  # etapa 4, endpoint FastAPI). Usa el provider "file" de Traefik, no el
+  # provider "docker" (ese requiere montar docker.sock; ver docker-compose.yml
+  # servicio app y regla del framework de no montarlo).
+  traefik:
+    image: traefik:v3.3
+    command: ["--configFile=/etc/traefik/traefik.yml"]
+    volumes:
+      - ./docker/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./docker/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+    ports:
+      - "8080:80" # entrada http
+      - "8081:8080" # dashboard, solo dev
+    depends_on:
+      - app
+    profiles: ["traefik"]
+
+  # Navegador aislado del agente QA (profile qa, `make qa-up`). Solo en la red
+  # qa-internal (sin salida directa a internet): sale via qa-proxy. Sin
+  # docker.sock. noVNC en qa-browser:6080 (el host lo ve via qa-vnc), CDP en
+  # qa-browser:9223 (solo dentro de qa-internal; qa-server llega via qa-cdp).
+  # Chromium corre con --no-sandbox (decision del usuario, 2026-10-20): la contencion
+  # es el contenedor. Sin root, sin capacidades, fs de solo lectura (solo /tmp y el
+  # home en tmpfs) y `make qa-reset` entre pruebas para arrancar limpio.
+  qa-browser:
+    build:
+      context: .
+      dockerfile: docker/qa-browser/Dockerfile
+    shm_size: 1gb
+    # bash como PID 1 ignora SIGTERM y no cosecha zombies: tini lo hace.
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+      - /home/qa:uid=1000,gid=1000,mode=0700
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      - qa-internal
+    profiles: ["qa"]
+
+  # Puente noVNC hacia el host. Un contenedor solo en una red internal: true no
+  # es alcanzable por puertos publicados, asi que qa-browser no puede publicar
+  # 6080. qa-vnc esta en ambas redes y solo reenvia ese puerto. Puerto del host:
+  # QA_VNC_PORT (default 6080, cambiar en .env si esta ocupado).
+  qa-vnc:
+    image: alpine/socat:1.8.1.1
+    command: ["TCP-LISTEN:6080,fork,reuseaddr", "TCP:qa-browser:6080"]
+    ports:
+      - "127.0.0.1:${QA_VNC_PORT:-6080}:6080"
+    networks:
+      - qa-internal
+      - default
+    profiles: ["qa"]
+
+  # Puente CDP: qa-server (red qa-ctl) -> qa-browser (red qa-internal). Asi qa-browser
+  # no tiene ruta directa a qa-server: solo este socat une las dos redes, y solo en 9223.
+  qa-cdp:
+    image: alpine/socat:1.8.1.1
+    command: ["TCP-LISTEN:9223,fork,reuseaddr", "TCP:qa-browser:9223"]
+    networks:
+      - qa-internal
+      - qa-ctl
+    profiles: ["qa"]
+
+  # Proxy de salida de qa-browser: unico puente entre qa-internal e internet.
+  # Bloquea destinos no publicos (ver docker/qa-proxy/squid.conf).
+  qa-proxy:
+    image: ubuntu/squid:6.6-24.04_edge
+    volumes:
+      - ./docker/qa-proxy/squid.conf:/etc/squid/squid.conf:ro
+    networks:
+      - qa-internal
+      - default
+    profiles: ["qa"]
+
+  # Servidor del agente QA (profile qa). Misma imagen que app, ademas en qa-ctl
+  # para alcanzar qa-cdp (CDP); no esta en qa-internal. Sirve el orquestador con langgraph dev (API en 2024).
+  qa-server:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.app
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://agent:agent@postgres:5432/agents}
+      - QA_PRUEBAS_DIR=/opt/e2e/pruebas
+      - E2E_TELEMETRY_DISABLED=1
+    command: uv run langgraph dev --host 0.0.0.0 --port 2024 --no-browser --no-reload
+    ports:
+      - "127.0.0.1:2024:2024"
+    depends_on:
+      - qa-cdp
+    networks:
+      - default
+      - qa-ctl
+    profiles: ["qa"]
+
+  # App de evaluacion con un bug sembrado (registro sin validar email). Solo en qa-internal;
+  # qa-proxy la permite por nombre. La usa `make qa-evals`.
+  qa-buggy-app:
+    image: nginx:alpine
+    volumes:
+      - ./docker/qa-buggy-app/index.html:/usr/share/nginx/html/index.html:ro
+    networks:
+      qa-internal:
+        # e2e solo acepta http:// en hosts loopback, y *.localhost cuenta como loopback.
+        aliases: [qa-buggy-app.localhost]
+    profiles: ["qa"]
+
+  # Frontend del agente QA (Vite dev server en 127.0.0.1:5173). El navegador del host
+  # llama directo a qa-server (2024) y a qa-vnc, por eso las URLs son del host.
+  qa-frontend:
+    image: node:24-slim
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    environment:
+      - VITE_QA_API_URL=http://127.0.0.1:2024
+      - VITE_QA_VNC_PORT=${QA_VNC_PORT:-6080}
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "127.0.0.1:5173:5173"
+    profiles: ["qa"]
+
+networks:
+  # internal: true => sin ruta a internet ni al host. Solo qa-proxy la cruza.
+  # Subnet fija: squid.conf solo acepta clientes de este rango.
+  qa-internal:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+
+  # Control: qa-server <-> qa-cdp. Sin salida; el navegador (qa-internal) no la ve.
+  qa-ctl:
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:
+  qdrant_data:
+  garage_data:

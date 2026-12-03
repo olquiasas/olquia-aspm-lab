@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Registro</title></head>
+<body>
+  <h1>Registro</h1>
+  <form id="f">
+    <label>Email <input id="email" name="email" type="text"></label>
+    <button type="submit">Crear cuenta</button>
+  </form>
+  <p id="msg"></p>
+  <script>
+    // BUG SEMBRADO: no se valida el email, cualquier texto crea la cuenta.
+    document.getElementById("f").addEventListener("submit", function (e) {
+      e.preventDefault();
+      document.getElementById("msg").textContent = "Cuenta creada";
+    });
+  </script>
+</body>
+</html>
