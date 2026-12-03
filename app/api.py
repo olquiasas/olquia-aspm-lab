@@ -1,7 +1,7 @@
 """Rutas propias montadas en el server de LangGraph (langgraph.json -> http.app):
-proyectos del agente QA, sus conversaciones, los resultados guardados y los archivos de
+proyectos del agente de seguridad, sus conversaciones, los resultados guardados y los archivos de
 Garage (capturas, informe, tests). Las conversaciones en si las sirve LangGraph (/threads).
-Sin auth: el server se publica solo en 127.0.0.1 (ver spec del agente QA).
+Sin auth: el server se publica solo en 127.0.0.1 (ver spec del agente de seguridad).
 """
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from domain.qa_core import config as e2e_config
-from infra import qa_db
+from domain.aspm_core import config as e2e_config
+from infra import aspm_db
 from infra.object_store import get_object_store
 
 
@@ -28,8 +28,8 @@ def _activas(cuerpo: dict[str, Any]) -> bool:
     return bool(cuerpo.get("pruebas_activas"))
 
 
-# Solo artefactos de una prueba: qa/<prueba_id>/<carpeta>/<archivo>, sin "..".
-_KEY = re.compile(r"^qa/[0-9a-f]{12}/[a-z]+/[A-Za-z0-9._-]+$|^qa/[0-9a-f]{12}/informe\.md$")
+# Solo artefactos de una prueba: aspm/<prueba_id>/<carpeta>/<archivo>, sin "..".
+_KEY = re.compile(r"^aspm/[0-9a-f]{12}/[a-z]+/[A-Za-z0-9._-]+$|^aspm/[0-9a-f]{12}/informe\.md$")
 
 
 def _json(datos: Any, status: int = 200) -> Response:
@@ -43,7 +43,7 @@ def _texto(cuerpo: dict[str, Any], campo: str) -> str:
 
 
 def proyectos(request: Request) -> Response:
-    return _json(qa_db.listar_proyectos())
+    return _json(aspm_db.listar_proyectos())
 
 
 async def crear_proyecto(request: Request) -> Response:
@@ -53,7 +53,7 @@ async def crear_proyecto(request: Request) -> Response:
         return _json({"error": "El proyecto necesita un nombre"}, 400)
     try:
         p = await run_in_threadpool(
-            qa_db.crear_proyecto,
+            aspm_db.crear_proyecto,
             nombre,
             _texto(cuerpo, "url"),
             _texto(cuerpo, "contexto"),
@@ -65,7 +65,7 @@ async def crear_proyecto(request: Request) -> Response:
 
 
 def proyecto(request: Request) -> Response:
-    p = qa_db.proyecto(request.path_params["id"])
+    p = aspm_db.proyecto(request.path_params["id"])
     return _json(p) if p else _json({"error": "Proyecto no encontrado"}, 404)
 
 
@@ -76,7 +76,7 @@ async def editar_proyecto(request: Request) -> Response:
         return _json({"error": "El proyecto necesita un nombre"}, 400)
     try:
         p = await run_in_threadpool(
-            qa_db.editar_proyecto,
+            aspm_db.editar_proyecto,
             request.path_params["id"],
             nombre,
             _texto(cuerpo, "url"),
@@ -89,18 +89,18 @@ async def editar_proyecto(request: Request) -> Response:
 
 
 def _bucket() -> str:
-    return os.environ.get("QA_BUCKET") or os.environ.get("S3_DEFAULT_BUCKET", "default")
+    return os.environ.get("ASPM_BUCKET") or os.environ.get("S3_DEFAULT_BUCKET", "default")
 
 
 def borrar_proyecto(request: Request) -> Response:
     """Los hilos de LangGraph los borra el frontend (DELETE /threads/{id})."""
-    pruebas = qa_db.borrar_proyecto(request.path_params["id"])
+    pruebas = aspm_db.borrar_proyecto(request.path_params["id"])
     if pruebas is None:
         return _json({"error": "Proyecto no encontrado"}, 404)
     s3 = get_object_store()
     for prueba_id in pruebas:
         paginas = s3.get_paginator("list_objects_v2").paginate(
-            Bucket=_bucket(), Prefix=f"qa/{prueba_id}/"
+            Bucket=_bucket(), Prefix=f"aspm/{prueba_id}/"
         )
         keys = [{"Key": o["Key"]} for pag in paginas for o in pag.get("Contents", [])]
         if keys:
@@ -115,7 +115,7 @@ async def agregar_conversacion(request: Request) -> Response:
         return _json({"error": "Falta thread_id"}, 400)
     try:
         await run_in_threadpool(
-            qa_db.agregar_conversacion, request.path_params["id"], thread_id, titulo or "Prueba"
+            aspm_db.agregar_conversacion, request.path_params["id"], thread_id, titulo or "Prueba"
         )
     except psycopg.errors.ForeignKeyViolation:
         return _json({"error": "Proyecto no encontrado"}, 404)
@@ -129,7 +129,7 @@ async def guardar_acceso(request: Request) -> Response:
     if not usuario or not isinstance(clave, str) or len(clave) < 6:
         return _json({"error": "Falta el usuario o la contraseña (mínimo 6 caracteres)"}, 400)
     try:
-        await run_in_threadpool(qa_db.guardar_acceso, request.path_params["id"], usuario, clave)
+        await run_in_threadpool(aspm_db.guardar_acceso, request.path_params["id"], usuario, clave)
     except psycopg.errors.ForeignKeyViolation:
         return _json({"error": "Proyecto no encontrado"}, 404)
     await run_in_threadpool(e2e_config.escribir_acceso, usuario, clave)
@@ -137,7 +137,7 @@ async def guardar_acceso(request: Request) -> Response:
 
 
 def borrar_acceso(request: Request) -> Response:
-    qa_db.borrar_acceso(request.path_params["id"])
+    aspm_db.borrar_acceso(request.path_params["id"])
     e2e_config.borrar_acceso()
     return _json({"ok": True})
 
@@ -146,10 +146,10 @@ def activar(request: Request) -> Response:
     """Antes de cada mensaje: deja para el server la credencial y el flag de pruebas activas
     de este proyecto (o ninguna). ponytail: un archivo por server (una prueba a la vez)."""
     pid = request.path_params["id"]
-    p = qa_db.proyecto(pid)
+    p = aspm_db.proyecto(pid)
     if p is None:
         return _json({"error": "Proyecto no encontrado"}, 404)
-    a = qa_db.acceso(pid)
+    a = aspm_db.acceso(pid)
     if a:
         e2e_config.escribir_acceso(a["usuario"], a["clave"])
     else:
@@ -159,7 +159,7 @@ def activar(request: Request) -> Response:
 
 
 def eventos(request: Request) -> Response:
-    return _json(qa_db.eventos(request.path_params["thread_id"]))
+    return _json(aspm_db.eventos(request.path_params["thread_id"]))
 
 
 def archivo(request: Request) -> Response:
@@ -176,16 +176,16 @@ def archivo(request: Request) -> Response:
 
 app = Starlette(
     routes=[
-        Route("/qa/proyectos", proyectos, methods=["GET"]),
-        Route("/qa/proyectos", crear_proyecto, methods=["POST"]),
-        Route("/qa/proyectos/{id:int}", proyecto, methods=["GET"]),
-        Route("/qa/proyectos/{id:int}", editar_proyecto, methods=["PATCH"]),
-        Route("/qa/proyectos/{id:int}", borrar_proyecto, methods=["DELETE"]),
-        Route("/qa/proyectos/{id:int}/conversaciones", agregar_conversacion, methods=["POST"]),
-        Route("/qa/proyectos/{id:int}/acceso", guardar_acceso, methods=["PUT"]),
-        Route("/qa/proyectos/{id:int}/acceso", borrar_acceso, methods=["DELETE"]),
-        Route("/qa/proyectos/{id:int}/activar", activar, methods=["POST"]),
-        Route("/qa/conversaciones/{thread_id}/eventos", eventos, methods=["GET"]),
-        Route("/qa/archivo", archivo, methods=["GET"]),
+        Route("/aspm/proyectos", proyectos, methods=["GET"]),
+        Route("/aspm/proyectos", crear_proyecto, methods=["POST"]),
+        Route("/aspm/proyectos/{id:int}", proyecto, methods=["GET"]),
+        Route("/aspm/proyectos/{id:int}", editar_proyecto, methods=["PATCH"]),
+        Route("/aspm/proyectos/{id:int}", borrar_proyecto, methods=["DELETE"]),
+        Route("/aspm/proyectos/{id:int}/conversaciones", agregar_conversacion, methods=["POST"]),
+        Route("/aspm/proyectos/{id:int}/acceso", guardar_acceso, methods=["PUT"]),
+        Route("/aspm/proyectos/{id:int}/acceso", borrar_acceso, methods=["DELETE"]),
+        Route("/aspm/proyectos/{id:int}/activar", activar, methods=["POST"]),
+        Route("/aspm/conversaciones/{thread_id}/eventos", eventos, methods=["GET"]),
+        Route("/aspm/archivo", archivo, methods=["GET"]),
     ]
 )

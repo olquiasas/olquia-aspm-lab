@@ -1,4 +1,4 @@
-"""Modelo del informe QA y su render a Markdown."""
+"""Modelo del informe de seguridad y su render a Markdown."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class Caso:
 
 
 def informe_markdown(
-    url: str, hallazgos: list[Hallazgo], casos: list[Caso], titulo: str = "Informe QA"
+    url: str, hallazgos: list[Hallazgo], casos: list[Caso], titulo: str = "Informe"
 ) -> str:
     out = [f"# {titulo}: {url}", "", f"## Hallazgos ({len(hallazgos)})", ""]
     if not hallazgos:

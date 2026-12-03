@@ -11,9 +11,9 @@ _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 # Credencial del proyecto activo para `type_secret("app")`. Fuera de /opt/e2e (la raiz de e2e)
 # para que `upload` no pueda mandarla a la pagina; el agente no tiene acceso a disco.
-ARCHIVO_ACCESO = Path(os.environ.get("QA_ACCESO_ARCHIVO", "/tmp/qa-acceso.json"))  # noqa: S108
+ARCHIVO_ACCESO = Path(os.environ.get("ASPM_ACCESO_ARCHIVO", "/tmp/qa-acceso.json"))  # noqa: S108
 # Flag del proyecto activo: habilita las pruebas activas del agente `seguridad`.
-ARCHIVO_MODO = Path(os.environ.get("QA_MODO_ARCHIVO", "/tmp/qa-modo.json"))  # noqa: S108
+ARCHIVO_MODO = Path(os.environ.get("ASPM_MODO_ARCHIVO", "/tmp/qa-modo.json"))  # noqa: S108
 
 # Chrome rechaza CDP con Host que no sea IP: el config resuelve el nombre a IP.
 _PLANTILLA = """import { lookup } from 'node:dns/promises';

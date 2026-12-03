@@ -37,24 +37,24 @@
   genérica `call`. Camino de mejora: un wrapper de `call` que solo deje pasar acciones
   de lectura (`observe`, `navigate`, `screenshot`...).
 - `docker.sock` no se monta en ningún servicio. El navegador del agente `seguridad` corre solo
-  en el servicio `qa-browser`: sin `docker.sock`, con salida a
-  internet solo vía `qa-proxy`, que bloquea destinos no públicos.
+  en el servicio `aspm-browser`: sin `docker.sock`, con salida a
+  internet solo vía `aspm-proxy`, que bloquea destinos no públicos.
 
 ## Servicios de Compose
 
 `app`, `postgres` (imagen pgvector) siempre. Opcionales por profile: `sandbox`,
-`redis` + `worker`, `qdrant`, `garage`, `langfuse`, `traefik`, `qa` (`make qa-up`):
+`redis` + `worker`, `qdrant`, `garage`, `langfuse`, `traefik`, `aspm` (`make aspm-up`):
 
-- `qa-browser`: Chromium + noVNC + CDP, solo en `qa-internal`.
-- `qa-proxy`: unica salida a internet de `qa-internal`; bloquea destinos no publicos.
-- `qa-vnc`: puente noVNC hacia el host (127.0.0.1).
-- `qa-cdp`: puente CDP entre `qa-ctl` y `qa-internal` (el navegador no ve a `qa-server`).
-- `qa-server`: `langgraph dev` con el orquestador (127.0.0.1:2024).
-- `qa-frontend`: Vite dev server (127.0.0.1:5173).
-- `qa-buggy-app`: app de evaluacion con un bug sembrado, solo en `qa-internal`.
+- `aspm-browser`: Chromium + noVNC + CDP, solo en `aspm-internal`.
+- `aspm-proxy`: unica salida a internet de `aspm-internal`; bloquea destinos no publicos.
+- `aspm-vnc`: puente noVNC hacia el host (127.0.0.1).
+- `aspm-cdp`: puente CDP entre `aspm-ctl` y `aspm-internal` (el navegador no ve a `aspm-server`).
+- `aspm-server`: `langgraph dev` con el orquestador (127.0.0.1:2024).
+- `aspm-frontend`: Vite dev server (127.0.0.1:5173).
+- `aspm-buggy-app`: app de evaluacion con un bug sembrado, solo en `aspm-internal`.
 
-Redes: `qa-internal` (`internal: true`, navegador, proxy, app de eval) y `qa-ctl`
-(`internal: true`, `qa-server` <-> `qa-cdp`).
+Redes: `aspm-internal` (`internal: true`, navegador, proxy, app de eval) y `aspm-ctl`
+(`internal: true`, `aspm-server` <-> `aspm-cdp`).
 
 ## Multi-tenant (RAG)
 

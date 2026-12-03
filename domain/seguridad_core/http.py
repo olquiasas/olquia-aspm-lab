@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-from domain.qa_core.url import validar_url
+from domain.aspm_core.url import validar_url
 
 PAUSA_S = 0.5
 MAX_BYTES = 65536

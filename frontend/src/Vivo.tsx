@@ -6,7 +6,7 @@ type Estado = 'conectando' | 'vivo' | 'caido'
 const ETIQUETA: Record<Estado, string> = { conectando: 'Conectando…', vivo: 'En vivo', caido: 'Sin señal' }
 
 // Pantalla del navegador del agente (noVNC embebido, solo lectura). Se reconecta sola:
-// `make qa-reset` reinicia qa-browser y la conexion se cae.
+// `make aspm-reset` reinicia aspm-browser y la conexion se cae.
 type Props = { wsUrl: string; ampliado: boolean; onAmpliar: () => void }
 
 export default function Vivo({ wsUrl, ampliado, onAmpliar }: Props) {

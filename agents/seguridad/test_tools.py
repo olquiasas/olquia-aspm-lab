@@ -80,7 +80,7 @@ def test_preparar_target_rechaza_privada() -> None:
 
 
 def test_preparar_target_ok(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("QA_PRUEBAS_DIR", str(tmp_path))
+    monkeypatch.setenv("ASPM_PRUEBAS_DIR", str(tmp_path))
     monkeypatch.setattr(
         socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("93.184.216.34", 0))]
     )
@@ -92,24 +92,24 @@ def test_preparar_target_ok(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
 
 def test_preparar_target_hosts_permitidos(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("QA_PRUEBAS_DIR", str(tmp_path))
-    monkeypatch.setenv("QA_HOSTS_PERMITIDOS", "qa-buggy-app")
-    assert "prueba_id=" in tools.preparar_target("http://qa-buggy-app/")
+    monkeypatch.setenv("ASPM_PRUEBAS_DIR", str(tmp_path))
+    monkeypatch.setenv("ASPM_HOSTS_PERMITIDOS", "aspm-buggy-app")
+    assert "prueba_id=" in tools.preparar_target("http://aspm-buggy-app/")
 
 
 def test_registrar_hallazgo_sube_captura_y_json(fake_store: FakeStore, fake_mcp: FakeCall) -> None:
     r = tools.registrar_hallazgo(PID, "t", "alta", ["a"], "e", "r", "https://e.com")
-    assert f"qa/{PID}/hallazgos/1.png" in fake_store.keys
-    assert f"qa/{PID}/hallazgos/1.json" in fake_store.keys
-    assert fake_store.objs[f"qa/{PID}/hallazgos/1.png"] == b"PNG"
+    assert f"aspm/{PID}/hallazgos/1.png" in fake_store.keys
+    assert f"aspm/{PID}/hallazgos/1.json" in fake_store.keys
+    assert fake_store.objs[f"aspm/{PID}/hallazgos/1.png"] == b"PNG"
     assert not r.startswith("Error:")
 
 
 def test_registrar_hallazgo_sin_captura(fake_store: FakeStore, fake_mcp: FakeCall) -> None:
     fake_mcp.bloques = [{"type": "text", "text": "sin imagen"}]
     tools.registrar_hallazgo(PID, "t", "baja", ["a"], "e", "r", "https://e.com")
-    assert json.loads(fake_store.get(f"qa/{PID}/hallazgos/1.json"))["captura"] is None
-    assert f"qa/{PID}/hallazgos/1.png" not in fake_store.keys
+    assert json.loads(fake_store.get(f"aspm/{PID}/hallazgos/1.json"))["captura"] is None
+    assert f"aspm/{PID}/hallazgos/1.png" not in fake_store.keys
 
 
 def test_registrar_hallazgo_sin_mcp(fake_store: FakeStore, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -119,7 +119,7 @@ def test_registrar_hallazgo_sin_mcp(fake_store: FakeStore, monkeypatch: pytest.M
     monkeypatch.setattr(tools, "get_mcp_tool", falla)
     r = tools.registrar_hallazgo(PID, "t", "baja", ["a"], "e", "r", "https://e.com")
     assert not r.startswith("Error:")
-    assert f"qa/{PID}/hallazgos/1.json" in fake_store.keys
+    assert f"aspm/{PID}/hallazgos/1.json" in fake_store.keys
 
 
 def test_registrar_hallazgo_severidad_invalida(fake_store: FakeStore, fake_mcp: FakeCall) -> None:
@@ -141,14 +141,14 @@ def test_registrar_caso_fallido_sin_hallazgo_devuelve_error(fake_store: FakeStor
 
 def test_registrar_caso_ok(fake_store: FakeStore) -> None:
     assert not tools.registrar_caso(PID, "t", ["a"], "paso").startswith("Error:")
-    assert f"qa/{PID}/casos/1.json" in fake_store.keys
+    assert f"aspm/{PID}/casos/1.json" in fake_store.keys
 
 
 def test_finalizar_prueba_escribe_informe(fake_store: FakeStore, fake_mcp: FakeCall) -> None:
     tools.registrar_hallazgo(PID, "t", "alta", ["a"], "e", "r", "https://e.com")
     tools.registrar_caso(PID, "c", ["a"], "fallo", "t")
     r = tools.finalizar_prueba(PID, "https://e.com")
-    assert r == f"qa/{PID}/informe.md"
+    assert r == f"aspm/{PID}/informe.md"
     assert fake_store.get(r).startswith("# Informe de seguridad: https://e.com")
 
 
@@ -157,13 +157,13 @@ def test_eventos_fuera_de_run_no_fallan(fake_store: FakeStore) -> None:
 
 
 def test_pedir_credencial(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from domain.qa_core import config
+    from domain.aspm_core import config
 
     monkeypatch.setattr(config, "ARCHIVO_ACCESO", tmp_path / "acceso.json")
     assert "no cargo" in tools.pedir_credencial("login")
-    config.escribir_acceso("qa@e.com", "secreto-1")
+    config.escribir_acceso("user@e.com", "secreto-1")
     r = tools.pedir_credencial("login")
-    assert "qa@e.com" in r and "type_secret" in r and "secreto-1" not in r
+    assert "user@e.com" in r and "type_secret" in r and "secreto-1" not in r
 
 
 def test_errores_inesperados_no_filtran_detalle(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -198,7 +198,7 @@ def _resp(
 @pytest.fixture
 def red(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     estado: dict[str, Any] = {"tls": [], "sleeps": [], "resp": None, "rutas": {}}
-    monkeypatch.setenv("QA_HOSTS_PERMITIDOS", "e.com")
+    monkeypatch.setenv("ASPM_HOSTS_PERMITIDOS", "e.com")
 
     def siguiendo(url: str, hosts: Any, *a: Any, **k: Any) -> Respuesta:
         if isinstance(estado["resp"], Exception):
@@ -237,9 +237,9 @@ def test_analizar_http_registra_hallazgos_casos_y_evidencia(
     r = tools.analizar_http(PID, "https://e.com")
     assert not r.startswith("Error") and "hallazgos" in r and red["tls"] == ["e.com"]
     claves = fake_store.keys
-    assert any(k.startswith(f"qa/{PID}/hallazgos/") and k.endswith(".json") for k in claves)
-    assert any(k.startswith(f"qa/{PID}/casos/") for k in claves)
-    crudas = [k for k in claves if k.startswith(f"qa/{PID}/evidencia/cabeceras-")]
+    assert any(k.startswith(f"aspm/{PID}/hallazgos/") and k.endswith(".json") for k in claves)
+    assert any(k.startswith(f"aspm/{PID}/casos/") for k in claves)
+    crudas = [k for k in claves if k.startswith(f"aspm/{PID}/evidencia/cabeceras-")]
     assert len(crudas) == 1 and "nginx/1.18.0" in fake_store.get(crudas[0])
     assert all("SECRETO" not in fake_store.get(k) for k in claves)
 
@@ -373,7 +373,7 @@ def test_registrar_con_control(fake_store: FakeStore, fake_mcp: FakeCall) -> Non
     tools.registrar_caso(PID, "Login", ["a"], "paso", control="ATHN-CANAL")
     tools.registrar_hallazgo(PID, "t", "baja", ["a"], "e", "r", "u", control="CONF-MIXTO")
     assert _casos(fake_store)[0]["control"] == "ATHN-CANAL"
-    assert json.loads(fake_store.get(f"qa/{PID}/hallazgos/1.json"))["control"] == "CONF-MIXTO"
+    assert json.loads(fake_store.get(f"aspm/{PID}/hallazgos/1.json"))["control"] == "CONF-MIXTO"
 
 
 # --- Fase 2: pruebas activas ---
@@ -381,7 +381,7 @@ def test_registrar_con_control(fake_store: FakeStore, fake_mcp: FakeCall) -> Non
 
 @pytest.fixture
 def modo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    from domain.qa_core import config
+    from domain.aspm_core import config
 
     monkeypatch.setattr(config, "ARCHIVO_MODO", tmp_path / "modo.json")
     return config
@@ -396,7 +396,7 @@ def test_pruebas_activas_desactivadas_no_tocan_red(
         raise AssertionError("no debe tocar la red con el gate apagado")
 
     monkeypatch.setattr(tools, "obtener", no_red)
-    monkeypatch.setenv("QA_HOSTS_PERMITIDOS", "e.com")
+    monkeypatch.setenv("ASPM_HOSTS_PERMITIDOS", "e.com")
     r = tools.probar_validacion_entrada(PID, "https://e.com/b")
     assert r == "Pruebas activas desactivadas para este proyecto"
     assert not fake_store.keys
@@ -406,7 +406,7 @@ def test_pruebas_activas_xss_reflejado(
     fake_store: FakeStore, modo: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     modo.escribir_modo_activo(True)
-    monkeypatch.setenv("QA_HOSTS_PERMITIDOS", "e.com")
+    monkeypatch.setenv("ASPM_HOSTS_PERMITIDOS", "e.com")
     from urllib.parse import unquote
 
     from domain.seguridad_core.activa import SONDA_REFLEJO

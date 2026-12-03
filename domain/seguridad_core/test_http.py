@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from domain.qa_core.url import UrlRechazada
+from domain.aspm_core.url import UrlRechazada
 from domain.seguridad_core.http import ErrorRed, obtener, obtener_siguiendo
 
 HOSTS = frozenset({"127.0.0.1"})

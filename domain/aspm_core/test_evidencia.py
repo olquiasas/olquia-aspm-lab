@@ -1,7 +1,7 @@
 import base64
 
-from domain.qa_core.evidencia import extraer_imagen, siguiente_numero
-from domain.qa_core.url import parsear_hosts
+from domain.aspm_core.evidencia import extraer_imagen, siguiente_numero
+from domain.aspm_core.url import parsear_hosts
 
 
 def test_extraer_imagen() -> None:

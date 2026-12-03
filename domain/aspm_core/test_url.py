@@ -2,7 +2,7 @@ import socket
 
 import pytest
 
-from domain.qa_core.url import UrlRechazada, validar_url
+from domain.aspm_core.url import UrlRechazada, validar_url
 
 
 @pytest.mark.parametrize(
@@ -55,6 +55,7 @@ def test_validar_url_acepta_publica(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_validar_url_host_permitido_salta_chequeo_ip(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("172.18.0.9", 0))])
     assert (
-        validar_url("http://qa-buggy-app/", frozenset({"qa-buggy-app"})) == "http://qa-buggy-app/"
+        validar_url("http://aspm-buggy-app/", frozenset({"aspm-buggy-app"})) == "http://aspm-buggy-app/"
     )
-    assert validar_url("http://QA-Buggy-App:3000/", frozenset({"qa-buggy-app"})).endswith(":3000/")
+    r = validar_url("http://ASPM-Buggy-App:3000/", frozenset({"aspm-buggy-app"}))
+    assert r.endswith(":3000/")

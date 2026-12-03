@@ -1,4 +1,4 @@
-from domain.qa_core.informe import Caso, Hallazgo
+from domain.aspm_core.informe import Caso, Hallazgo
 from domain.seguridad_core.catalogo import plan
 from domain.seguridad_core.informe import cobertura, informe_seguridad
 
@@ -30,7 +30,7 @@ def test_cobertura_activas_habilitadas_cambia_motivo() -> None:
 
 
 def test_cobertura_activa_ejecutada_pasa() -> None:
-    from domain.qa_core.informe import Caso
+    from domain.aspm_core.informe import Caso
 
     casos = [Caso("XSS", ["a"], "paso", None, "INPV-XSS")]
     estados = {c.id: e for c, e, _ in cobertura(plan({"formularios"}), casos, activas=True)}

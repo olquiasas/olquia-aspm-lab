@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from agents.seguridad import tools as qa
+from agents.seguridad import tools as seg
 from infra.mcp import get_mcp_tool, load_mcp_tools
 
 AGENT_YAML = Path(__file__).resolve().parent.parent / "agents" / "seguridad" / "agent.yaml"
@@ -26,7 +26,7 @@ def llamar(nombre: str, args: dict[str, Any]) -> Any:
 def main() -> int:
     servers = yaml.safe_load(AGENT_YAML.read_text())["mcp_servers"]
     print("tools:", sorted(t.name for t in load_mcp_tools(servers)))
-    prep = qa.preparar_target("https://example.com")
+    prep = seg.preparar_target("https://example.com")
     print("preparar_target:", prep)
     if not prep.startswith("prueba_id="):
         print("FALLO: preparar_target", file=sys.stderr)
@@ -36,7 +36,7 @@ def main() -> int:
         llamar("open_session", {})
         abierta = True
         llamar("call", {"tool": "observe"})
-        img = qa._captura()
+        img = seg._captura()
         print("screenshot:", f"{len(img[0])} bytes, {img[1]}" if img else None)
         if not img:
             print("FALLO: sin screenshot", file=sys.stderr)

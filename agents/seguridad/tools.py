@@ -1,6 +1,6 @@
 """Tools del agente `seguridad`. Pegamento: validan y formatean con domain/ y guardan en
 Garage (infra/object_store). Nunca lanzan al LLM: devuelven "Error: ...".
-Prefijo `qa/` en Garage y eventos `caso`/`hallazgo`/`informe`: los consume la UI de proyectos.
+Prefijo `aspm/` en Garage y eventos `caso`/`hallazgo`/`informe`: los consume la UI de proyectos.
 """
 
 from __future__ import annotations
@@ -21,10 +21,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
 
-from domain.qa_core.config import generar_config, pruebas_activas, usuario_acceso
-from domain.qa_core.evidencia import extraer_imagen, siguiente_numero
-from domain.qa_core.informe import Caso, Hallazgo
-from domain.qa_core.url import UrlRechazada, parsear_hosts, validar_url
+from domain.aspm_core.config import generar_config, pruebas_activas, usuario_acceso
+from domain.aspm_core.evidencia import extraer_imagen, siguiente_numero
+from domain.aspm_core.informe import Caso, Hallazgo
+from domain.aspm_core.url import UrlRechazada, parsear_hosts, validar_url
 from domain.seguridad_core import activa
 from domain.seguridad_core.catalogo import control, plan, validar_caracteristicas
 from domain.seguridad_core.chequeos import (
@@ -43,13 +43,13 @@ from domain.seguridad_core.html import analizar_html
 from domain.seguridad_core.http import PAUSA_S, ErrorRed, Respuesta, obtener, obtener_siguiendo
 from domain.seguridad_core.informe import informe_seguridad
 from domain.seguridad_core.tls import evaluar_tls, leer_tls
-from infra import qa_db
+from infra import aspm_db
 from infra.mcp import get_mcp_tool
 from infra.object_store import get_object_store
 
 _ID = re.compile(r"^[0-9a-f]{12}$")
-# qa-cdp: socat hacia qa-browser (el navegador no tiene ruta a qa-server)
-_CDP_HOST, _CDP_PUERTO = "qa-cdp", 9223
+# aspm-cdp: socat hacia aspm-browser (el navegador no tiene ruta a aspm-server)
+_CDP_HOST, _CDP_PUERTO = "aspm-cdp", 9223
 # ponytail: lock de proceso unico para numerar+guardar; LangGraph corre tools en paralelo.
 # Upgrade: keys con uuid ordenadas al leer.
 _lock = threading.Lock()
@@ -70,7 +70,7 @@ def _seguro(f: Callable[..., str]) -> Callable[..., str]:
 
 
 def _bucket() -> str:
-    return os.environ.get("QA_BUCKET") or os.environ.get("S3_DEFAULT_BUCKET", "default")
+    return os.environ.get("ASPM_BUCKET") or os.environ.get("S3_DEFAULT_BUCKET", "default")
 
 
 def _validar_id(prueba_id: str) -> None:
@@ -78,20 +78,20 @@ def _validar_id(prueba_id: str) -> None:
         raise ValueError("prueba_id invalido (12 hex)")
 
 
-def _emitir(qa_evento: str, prueba_id: str, datos: dict[str, Any]) -> None:
+def _emitir(aspm_evento: str, prueba_id: str, datos: dict[str, Any]) -> None:
     """Evento custom para el frontend, y fila en Postgres para que sobreviva a un refresh.
     Fuera de un run de langgraph no hace nada; un fallo de la base no rompe la tool."""
     try:
         from langgraph.config import get_config, get_stream_writer
 
-        get_stream_writer()({"qa_evento": qa_evento, "prueba_id": prueba_id, "datos": datos})
+        get_stream_writer()({"aspm_evento": aspm_evento, "prueba_id": prueba_id, "datos": datos})
         thread_id = get_config()["configurable"]["thread_id"]
     except Exception:  # noqa: S110 - fuera de un run no hay writer ni thread
         return
     try:
-        qa_db.guardar_evento(str(thread_id), prueba_id, qa_evento, datos)
+        aspm_db.guardar_evento(str(thread_id), prueba_id, aspm_evento, datos)
     except Exception:
-        logging.getLogger(__name__).exception("no se pudo guardar el evento %s", qa_evento)
+        logging.getLogger(__name__).exception("no se pudo guardar el evento %s", aspm_evento)
 
 
 def _poner(key: str, cuerpo: bytes) -> None:
@@ -109,7 +109,7 @@ def _leer_json(key: str) -> dict[str, Any]:
 
 
 def _siguiente(prueba_id: str, carpeta: str) -> int:
-    return siguiente_numero(_listar(f"qa/{prueba_id}/{carpeta}/"))
+    return siguiente_numero(_listar(f"aspm/{prueba_id}/{carpeta}/"))
 
 
 def _captura() -> tuple[bytes, str] | None:
@@ -124,12 +124,12 @@ def _captura() -> tuple[bytes, str] | None:
 @_seguro
 def preparar_target(url: str) -> str:
     """Valida la URL y prepara el config de e2e. Devuelve prueba_id y ruta del config."""
-    hosts = parsear_hosts(os.environ.get("QA_HOSTS_PERMITIDOS", ""))
+    hosts = parsear_hosts(os.environ.get("ASPM_HOSTS_PERMITIDOS", ""))
     try:
         validar_url(url, hosts)
     except UrlRechazada as e:
         return f"URL rechazada: {e}"
-    base = Path(os.environ.get("QA_PRUEBAS_DIR", "/opt/e2e/pruebas"))
+    base = Path(os.environ.get("ASPM_PRUEBAS_DIR", "/opt/e2e/pruebas"))
     prueba_id = uuid.uuid4().hex[:12]
     # ponytail: el servidor `e2e mcp` usa siempre actual/ (open_session sin args), asi que
     # solo se prueba una URL a la vez. Upgrade: pasar el config por sesion cuando infra/mcp.py
@@ -170,7 +170,7 @@ def registrar_caso(
     datos = caso.__dict__
     with _lock:
         n = _siguiente(prueba_id, "casos")
-        _poner(f"qa/{prueba_id}/casos/{n}.json", json.dumps(datos).encode())
+        _poner(f"aspm/{prueba_id}/casos/{n}.json", json.dumps(datos).encode())
     _emitir("caso", prueba_id, datos)
     return f"Caso {n} registrado"
 
@@ -193,7 +193,7 @@ def registrar_hallazgo(
     img = _captura()  # fuera del lock: es lento
     with _lock:
         n = _siguiente(prueba_id, "hallazgos")
-        base = f"qa/{prueba_id}/hallazgos/{n}"
+        base = f"aspm/{prueba_id}/hallazgos/{n}"
         h = Hallazgo(
             titulo,
             severidad,  # type: ignore[arg-type]
@@ -213,16 +213,16 @@ def registrar_hallazgo(
 
 @_seguro
 def finalizar_prueba(prueba_id: str, url: str) -> str:
-    """Genera qa/<prueba_id>/informe.md (resumen, cobertura del plan, hallazgos con
+    """Genera aspm/<prueba_id>/informe.md (resumen, cobertura del plan, hallazgos con
     remediacion y casos) y devuelve su key."""
     _validar_id(prueba_id)
     hallazgos = [
         Hallazgo(**_leer_json(k))
-        for k in _listar(f"qa/{prueba_id}/hallazgos/")
+        for k in _listar(f"aspm/{prueba_id}/hallazgos/")
         if k.endswith(".json")
     ]
-    casos = [Caso(**_leer_json(k)) for k in _listar(f"qa/{prueba_id}/casos/")]
-    key = f"qa/{prueba_id}/informe.md"
+    casos = [Caso(**_leer_json(k)) for k in _listar(f"aspm/{prueba_id}/casos/")]
+    key = f"aspm/{prueba_id}/informe.md"
     md = informe_seguridad(url, _caracteristicas(prueba_id), hallazgos, casos, pruebas_activas())
     _poner(key, md.encode())
     _emitir("informe", prueba_id, {"key": key, "markdown": md})
@@ -230,7 +230,7 @@ def finalizar_prueba(prueba_id: str, url: str) -> str:
 
 
 def _hosts() -> frozenset[str]:
-    return parsear_hosts(os.environ.get("QA_HOSTS_PERMITIDOS", ""))
+    return parsear_hosts(os.environ.get("ASPM_HOSTS_PERMITIDOS", ""))
 
 
 # (control, nombre, pasos, hallazgos; sin hallazgos = paso)
@@ -244,7 +244,7 @@ def _validar_control(c: str | None) -> None:
 
 def _caracteristicas(prueba_id: str) -> set[str]:
     try:
-        return set(_leer_json(f"qa/{prueba_id}/plan.json")["caracteristicas"])
+        return set(_leer_json(f"aspm/{prueba_id}/plan.json")["caracteristicas"])
     except Exception:  # sin plan: controles base
         return set()
 
@@ -256,7 +256,7 @@ def planificar(prueba_id: str, caracteristicas: list[str]) -> str:
     Devuelve los controles: los "pasivo" se prueban; los "activo" quedan pendientes."""
     _validar_id(prueba_id)
     car = validar_caracteristicas(caracteristicas)
-    _poner(f"qa/{prueba_id}/plan.json", json.dumps({"caracteristicas": sorted(car)}).encode())
+    _poner(f"aspm/{prueba_id}/plan.json", json.dumps({"caracteristicas": sorted(car)}).encode())
     return "\n".join(f"{c.id} [{c.modo}] {c.titulo}" for c in plan(car))
 
 
@@ -268,12 +268,12 @@ def _correr(prueba_id: str, chequeos: list[Chequeo]) -> str:
             for h in hallazgos:
                 h = replace(h, control=ctrl)
                 n = _siguiente(prueba_id, "hallazgos")
-                _poner(f"qa/{prueba_id}/hallazgos/{n}.json", json.dumps(h.__dict__).encode())
+                _poner(f"aspm/{prueba_id}/hallazgos/{n}.json", json.dumps(h.__dict__).encode())
                 eventos.append(("hallazgo", h.__dict__))
             fallo = hallazgos[0].titulo if hallazgos else None
             caso = Caso(nombre, pasos, "fallo" if fallo else "paso", fallo, ctrl)
             n = _siguiente(prueba_id, "casos")
-            _poner(f"qa/{prueba_id}/casos/{n}.json", json.dumps(caso.__dict__).encode())
+            _poner(f"aspm/{prueba_id}/casos/{n}.json", json.dumps(caso.__dict__).encode())
             eventos.append(("caso", caso.__dict__))
     for tipo, datos in eventos:
         _emitir(tipo, prueba_id, datos)
@@ -355,8 +355,8 @@ def analizar_http(prueba_id: str, url: str) -> str:
         nombres = {c.id: c.titulo for c in plan({"login", "formularios"})}
         chequeos += [(cid, nombres[cid], pasos, hs) for cid, hs in res.items()]
     with _lock:
-        n = len(_listar(f"qa/{prueba_id}/evidencia/")) + 1
-        _poner(f"qa/{prueba_id}/evidencia/cabeceras-{n}.txt", _cabeceras_crudas(r).encode())
+        n = len(_listar(f"aspm/{prueba_id}/evidencia/")) + 1
+        _poner(f"aspm/{prueba_id}/evidencia/cabeceras-{n}.txt", _cabeceras_crudas(r).encode())
     resumen = _correr(prueba_id, chequeos)
     return f"{resumen}\ndetectado: {', '.join(sorted(detectado)) or 'nada'}"
 

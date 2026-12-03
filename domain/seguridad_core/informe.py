@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from domain.qa_core.informe import Caso, Hallazgo
+from domain.aspm_core.informe import Caso, Hallazgo
 from domain.seguridad_core.catalogo import Control, control, plan
 
 _ORDEN = {"alta": 0, "media": 1, "baja": 2}

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-from domain.qa_core.informe import Hallazgo
+from domain.aspm_core.informe import Hallazgo
 
 _TOKEN = re.compile(r"csrf|xsrf|token|authenticity|nonce|requestverification", re.I)
 

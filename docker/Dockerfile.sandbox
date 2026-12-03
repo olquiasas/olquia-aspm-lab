@@ -1,4 +1,4 @@
-# Contenedor sandbox: unico lugar donde corre codigo generado por el agente QA.
+# Contenedor sandbox: unico lugar donde corre codigo generado por el agente de seguridad.
 # Sin red por defecto (ver docker-compose.yml). No monta docker.sock, no comparte /opt/venv con `app`.
 FROM python:3.12-slim
 

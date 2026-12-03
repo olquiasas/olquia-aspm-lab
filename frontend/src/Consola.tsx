@@ -9,9 +9,9 @@ import {
 import Md from './Md'
 import BotonTema from './Tema'
 import Vivo from './Vivo'
-import { API_URL, api, urlArchivo, type Conversacion, type EventoQA, type Proyecto } from './api'
+import { API_URL, api, urlArchivo, type Conversacion, type EventoAspm, type Proyecto } from './api'
 
-const VNC_PORT = import.meta.env.VITE_QA_VNC_PORT ?? '6080'
+const VNC_PORT = import.meta.env.VITE_ASPM_VNC_PORT ?? '6080'
 const VNC_WS = `ws://127.0.0.1:${VNC_PORT}/websockify`
 
 type Tab = 'hallazgos' | 'casos' | 'informe'
@@ -80,12 +80,12 @@ function describir(tc: ToolCall): [LucideIcon, string] | null {
   }
 }
 
-function eventoAEntrada(e: EventoQA, id: string): Entrada | null {
+function eventoAEntrada(e: EventoAspm, id: string): Entrada | null {
   const d = e.datos
-  if (e.qa_evento === 'hallazgo') return { id, tipo: 'evento', icono: Bug, tono: 'mal', texto: `Hallazgo ${str(d.severidad)}: ${str(d.titulo)}` }
-  if (e.qa_evento === 'caso')
+  if (e.aspm_evento === 'hallazgo') return { id, tipo: 'evento', icono: Bug, tono: 'mal', texto: `Hallazgo ${str(d.severidad)}: ${str(d.titulo)}` }
+  if (e.aspm_evento === 'caso')
     return { id, tipo: 'evento', icono: d.resultado === 'paso' ? CircleCheck : CircleX, tono: d.resultado === 'paso' ? 'ok' : 'mal', texto: `Caso: ${str(d.titulo)}` }
-  if (e.qa_evento === 'informe') return { id, tipo: 'evento', icono: FileText, texto: 'Informe listo' }
+  if (e.aspm_evento === 'informe') return { id, tipo: 'evento', icono: FileText, texto: 'Informe listo' }
   return null
 }
 
@@ -118,9 +118,9 @@ const BotonDescargar = ({ onClick }: { onClick: () => void }) => (
 )
 
 // Todo como nodos de texto de React (sin innerHTML)
-function Tarjeta({ e }: { e: EventoQA }) {
+function Tarjeta({ e }: { e: EventoAspm }) {
   const d = e.datos
-  if (e.qa_evento === 'hallazgo') {
+  if (e.aspm_evento === 'hallazgo') {
     const sev = str(d.severidad)
     return (
       <article className={`tarjeta sev-${sev}`}>
@@ -146,7 +146,7 @@ function Tarjeta({ e }: { e: EventoQA }) {
       </article>
     )
   }
-  if (e.qa_evento === 'caso') {
+  if (e.aspm_evento === 'caso') {
     const res = str(d.resultado)
     return (
       <article className="tarjeta">
@@ -180,7 +180,7 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
   const [url, setUrl] = useState('')
   const [foco, setFoco] = useState('')
   const [tab, setTab] = useState<Tab>('hallazgos')
-  const [eventos, setEventos] = useState<EventoQA[]>([])
+  const [eventos, setEventos] = useState<EventoAspm[]>([])
   const [bitacora, setBitacora] = useState<Entrada[]>([])
   const [indicacion, setIndicacion] = useState('')
   // El navegador arranca ampliado: la barra de resultados empieza cerrada en el riel
@@ -234,10 +234,10 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
       void api.agregarConversacion(proyectoId, t, pedido.current.slice(0, 120)).then(cargarProyecto)
     },
     onCustomEvent: (d) => {
-      const e = d as Partial<EventoQA> | null
-      if (!e || typeof e !== 'object' || !e.qa_evento) return
-      setEventos((p) => [...p, e as EventoQA])
-      const entrada = eventoAEntrada(e as EventoQA, `ev-${crypto.randomUUID()}`)
+      const e = d as Partial<EventoAspm> | null
+      if (!e || typeof e !== 'object' || !e.aspm_evento) return
+      setEventos((p) => [...p, e as EventoAspm])
+      const entrada = eventoAEntrada(e as EventoAspm, `ev-${crypto.randomUUID()}`)
       if (entrada) agregar(entrada)
     },
     // Updates de todos los nodos (subagente incluido): de aqui sale la bitacora
@@ -360,7 +360,7 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
   }
 
   const de = (tipo: string) => {
-    const l = eventos.filter((e) => e.qa_evento === tipo)
+    const l = eventos.filter((e) => e.aspm_evento === tipo)
     return l
   }
   const hallazgos = de('hallazgo')

@@ -86,7 +86,7 @@ services:
     profiles: ["qdrant"]
 
   # Opcional. Activar con COMPOSE_PROFILES=garage en .env. Almacenamiento de
-  # objetos S3-compatible: infra generica; el agente QA lo usa para informes y capturas.
+  # objetos S3-compatible: infra generica; el agente de seguridad lo usa para informes y capturas.
   # Garage (Apache-2.0, self-hosted) en vez de MinIO: la imagen oficial
   # minio/minio dejo de publicarse gratis en Docker Hub/quay.io desde
   # 2025-10-15 (paso a licencia AGPL solo-fuente/suscripcion).
@@ -137,68 +137,68 @@ services:
       - app
     profiles: ["traefik"]
 
-  # Navegador aislado del agente QA (profile qa, `make qa-up`). Solo en la red
-  # qa-internal (sin salida directa a internet): sale via qa-proxy. Sin
-  # docker.sock. noVNC en qa-browser:6080 (el host lo ve via qa-vnc), CDP en
-  # qa-browser:9223 (solo dentro de qa-internal; qa-server llega via qa-cdp).
+  # Navegador aislado del agente de seguridad (profile aspm, `make aspm-up`). Solo en la red
+  # aspm-internal (sin salida directa a internet): sale via aspm-proxy. Sin
+  # docker.sock. noVNC en aspm-browser:6080 (el host lo ve via aspm-vnc), CDP en
+  # aspm-browser:9223 (solo dentro de aspm-internal; aspm-server llega via aspm-cdp).
   # Chromium corre con --no-sandbox (decision del usuario, 2026-10-20): la contencion
   # es el contenedor. Sin root, sin capacidades, fs de solo lectura (solo /tmp y el
-  # home en tmpfs) y `make qa-reset` entre pruebas para arrancar limpio.
-  qa-browser:
+  # home en tmpfs) y `make aspm-reset` entre pruebas para arrancar limpio.
+  aspm-browser:
     build:
       context: .
-      dockerfile: docker/qa-browser/Dockerfile
+      dockerfile: docker/aspm-browser/Dockerfile
     shm_size: 1gb
     # bash como PID 1 ignora SIGTERM y no cosecha zombies: tini lo hace.
     init: true
     read_only: true
     tmpfs:
       - /tmp:mode=1777
-      - /home/qa:uid=1000,gid=1000,mode=0700
+      - /home/aspm:uid=1000,gid=1000,mode=0700
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     networks:
-      - qa-internal
-    profiles: ["qa"]
+      - aspm-internal
+    profiles: ["aspm"]
 
   # Puente noVNC hacia el host. Un contenedor solo en una red internal: true no
-  # es alcanzable por puertos publicados, asi que qa-browser no puede publicar
-  # 6080. qa-vnc esta en ambas redes y solo reenvia ese puerto. Puerto del host:
-  # QA_VNC_PORT (default 6080, cambiar en .env si esta ocupado).
-  qa-vnc:
+  # es alcanzable por puertos publicados, asi que aspm-browser no puede publicar
+  # 6080. aspm-vnc esta en ambas redes y solo reenvia ese puerto. Puerto del host:
+  # ASPM_VNC_PORT (default 6080, cambiar en .env si esta ocupado).
+  aspm-vnc:
     image: alpine/socat:1.8.1.1
-    command: ["TCP-LISTEN:6080,fork,reuseaddr", "TCP:qa-browser:6080"]
+    command: ["TCP-LISTEN:6080,fork,reuseaddr", "TCP:aspm-browser:6080"]
     ports:
-      - "127.0.0.1:${QA_VNC_PORT:-6080}:6080"
+      - "127.0.0.1:${ASPM_VNC_PORT:-6080}:6080"
     networks:
-      - qa-internal
+      - aspm-internal
       - default
-    profiles: ["qa"]
+    profiles: ["aspm"]
 
-  # Puente CDP: qa-server (red qa-ctl) -> qa-browser (red qa-internal). Asi qa-browser
-  # no tiene ruta directa a qa-server: solo este socat une las dos redes, y solo en 9223.
-  qa-cdp:
+  # Puente CDP: aspm-server (red aspm-ctl) -> aspm-browser (red aspm-internal). Asi aspm-browser
+  # no tiene ruta directa a aspm-server: solo este socat une las dos redes, y solo en 9223.
+  aspm-cdp:
     image: alpine/socat:1.8.1.1
-    command: ["TCP-LISTEN:9223,fork,reuseaddr", "TCP:qa-browser:9223"]
+    command: ["TCP-LISTEN:9223,fork,reuseaddr", "TCP:aspm-browser:9223"]
     networks:
-      - qa-internal
-      - qa-ctl
-    profiles: ["qa"]
+      - aspm-internal
+      - aspm-ctl
+    profiles: ["aspm"]
 
-  # Proxy de salida de qa-browser: unico puente entre qa-internal e internet.
-  # Bloquea destinos no publicos (ver docker/qa-proxy/squid.conf).
-  qa-proxy:
+  # Proxy de salida de aspm-browser: unico puente entre aspm-internal e internet.
+  # Bloquea destinos no publicos (ver docker/aspm-proxy/squid.conf).
+  aspm-proxy:
     image: ubuntu/squid:6.6-24.04_edge
     volumes:
-      - ./docker/qa-proxy/squid.conf:/etc/squid/squid.conf:ro
+      - ./docker/aspm-proxy/squid.conf:/etc/squid/squid.conf:ro
     networks:
-      - qa-internal
+      - aspm-internal
       - default
-    profiles: ["qa"]
+    profiles: ["aspm"]
 
-  # Servidor del agente QA (profile qa). Misma imagen que app, ademas en qa-ctl
-  # para alcanzar qa-cdp (CDP); no esta en qa-internal. Sirve el orquestador con langgraph dev (API en 2024).
-  qa-server:
+  # Servidor del agente de seguridad (profile aspm). Misma imagen que app, ademas en aspm-ctl
+  # para alcanzar aspm-cdp (CDP); no esta en aspm-internal. Sirve el orquestador con langgraph dev (API en 2024).
+  aspm-server:
     build:
       context: .
       dockerfile: docker/Dockerfile.app
@@ -209,56 +209,56 @@ services:
       - .env
     environment:
       - DATABASE_URL=${DATABASE_URL:-postgresql://agent:agent@postgres:5432/agents}
-      - QA_PRUEBAS_DIR=/opt/e2e/pruebas
+      - ASPM_PRUEBAS_DIR=/opt/e2e/pruebas
       - E2E_TELEMETRY_DISABLED=1
     command: uv run langgraph dev --host 0.0.0.0 --port 2024 --no-browser --no-reload
     ports:
       - "127.0.0.1:2024:2024"
     depends_on:
-      - qa-cdp
+      - aspm-cdp
     networks:
       - default
-      - qa-ctl
-    profiles: ["qa"]
+      - aspm-ctl
+    profiles: ["aspm"]
 
-  # App de evaluacion con un bug sembrado (registro sin validar email). Solo en qa-internal;
-  # qa-proxy la permite por nombre. Objetivo local para probar el agente `seguridad`.
-  qa-buggy-app:
+  # App de evaluacion con un bug sembrado (registro sin validar email). Solo en aspm-internal;
+  # aspm-proxy la permite por nombre. Objetivo local para probar el agente `seguridad`.
+  aspm-buggy-app:
     image: nginx:alpine
     volumes:
-      - ./docker/qa-buggy-app/index.html:/usr/share/nginx/html/index.html:ro
+      - ./docker/aspm-buggy-app/index.html:/usr/share/nginx/html/index.html:ro
     networks:
-      qa-internal:
+      aspm-internal:
         # e2e solo acepta http:// en hosts loopback, y *.localhost cuenta como loopback.
-        aliases: [qa-buggy-app.localhost]
-    profiles: ["qa"]
+        aliases: [aspm-buggy-app.localhost]
+    profiles: ["aspm"]
 
-  # Frontend del agente QA (Vite dev server en 127.0.0.1:5173). El navegador del host
-  # llama directo a qa-server (2024) y a qa-vnc, por eso las URLs son del host.
-  qa-frontend:
+  # Frontend del agente de seguridad (Vite dev server en 127.0.0.1:5173). El navegador del host
+  # llama directo a aspm-server (2024) y a aspm-vnc, por eso las URLs son del host.
+  aspm-frontend:
     image: node:24-slim
     working_dir: /app
     volumes:
       - ./frontend:/app
     environment:
-      - VITE_QA_API_URL=http://127.0.0.1:2024
-      - VITE_QA_VNC_PORT=${QA_VNC_PORT:-6080}
+      - VITE_ASPM_API_URL=http://127.0.0.1:2024
+      - VITE_ASPM_VNC_PORT=${ASPM_VNC_PORT:-6080}
     command: sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
     ports:
       - "127.0.0.1:5173:5173"
-    profiles: ["qa"]
+    profiles: ["aspm"]
 
 networks:
-  # internal: true => sin ruta a internet ni al host. Solo qa-proxy la cruza.
+  # internal: true => sin ruta a internet ni al host. Solo aspm-proxy la cruza.
   # Subnet fija: squid.conf solo acepta clientes de este rango.
-  qa-internal:
+  aspm-internal:
     internal: true
     ipam:
       config:
         - subnet: 172.31.250.0/24
 
-  # Control: qa-server <-> qa-cdp. Sin salida; el navegador (qa-internal) no la ve.
-  qa-ctl:
+  # Control: aspm-server <-> aspm-cdp. Sin salida; el navegador (aspm-internal) no la ve.
+  aspm-ctl:
     internal: true
 
 volumes:

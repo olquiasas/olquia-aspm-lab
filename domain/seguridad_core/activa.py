@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from domain.qa_core.informe import Hallazgo
+from domain.aspm_core.informe import Hallazgo
 
 # Marcador inerte: improbable en una pagina normal, sin efecto si la app lo trata como texto.
 MARCADOR = "zqSeGuRiDaD7x"

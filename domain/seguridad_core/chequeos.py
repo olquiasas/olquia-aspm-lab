@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urljoin
 
-from domain.qa_core.informe import Hallazgo
+from domain.aspm_core.informe import Hallazgo
 from domain.seguridad_core.http import Respuesta
 
 RUTAS_SENSIBLES: tuple[str, ...] = (

@@ -1,4 +1,4 @@
-"""Validacion de URLs objetivo del agente QA (defensa SSRF, primera capa).
+"""Validacion de URLs objetivo del agente de seguridad (defensa SSRF, primera capa).
 
 La segunda capa es el proxy de red; aqui se rechaza lo evidente antes de abrir
 una sesion de navegador.
@@ -14,7 +14,7 @@ PUERTOS_PERMITIDOS = {80, 443}
 
 
 def parsear_hosts(valor: str) -> frozenset[str]:
-    """Hosts separados por coma (p. ej. QA_HOSTS_PERMITIDOS); ignora vacios."""
+    """Hosts separados por coma (p. ej. ASPM_HOSTS_PERMITIDOS); ignora vacios."""
     return frozenset(h.strip() for h in valor.split(",") if h.strip())
 
 

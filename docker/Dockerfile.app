@@ -17,14 +17,14 @@ COPY pyproject.toml ./
 RUN uv sync --no-install-project
 
 # Runtime e2e (Node >= 24.8 copiado de node:24-slim; los navegadores no se instalan:
-# se usa CDP contra qa-browser). Antes de `COPY . .` para cachear la capa.
+# se usa CDP contra aspm-browser). Antes de `COPY . .` para cachear la capa.
 COPY --from=node:24-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=node:24-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY docker/e2e/ /opt/e2e/
 RUN cd /opt/e2e && npm ci && mkdir -p pruebas
-ENV QA_PRUEBAS_DIR=/opt/e2e/pruebas \
+ENV ASPM_PRUEBAS_DIR=/opt/e2e/pruebas \
     PATH="/opt/e2e/node_modules/.bin:$PATH"
 
 COPY . .

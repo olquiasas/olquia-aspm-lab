@@ -2,7 +2,7 @@ COMPOSE = docker compose
 RUN = $(COMPOSE) run --rm app
 
 .PHONY: build lock check lint format typecheck test coverage evals run shell down logs \
-	rag-init-db rag-ingest rag-query qa-up qa-reset qa-smoke
+	rag-init-db rag-ingest rag-query aspm-up aspm-reset aspm-smoke
 
 build:
 	$(COMPOSE) build
@@ -52,15 +52,15 @@ rag-ingest:
 rag-query:
 	$(RUN) uv run python -m rag.cli query $(COLLECTION) "$(Q)"
 
-# Navegador aislado del agente QA (profile qa). noVNC: http://127.0.0.1:<QA_VNC_PORT, default 6080>/vnc_lite.html
-# Incluye garage (informes) y qa-server (langgraph dev en 127.0.0.1:2024).
-qa-up:
-	$(COMPOSE) --profile qa --profile garage up -d garage qa-browser qa-cdp qa-proxy qa-vnc qa-server qa-frontend
+# Navegador aislado del agente de seguridad (profile aspm). noVNC: http://127.0.0.1:<ASPM_VNC_PORT, default 6080>/vnc_lite.html
+# Incluye garage (informes) y aspm-server (langgraph dev en 127.0.0.1:2024).
+aspm-up:
+	$(COMPOSE) --profile aspm --profile garage up -d garage aspm-browser aspm-cdp aspm-proxy aspm-vnc aspm-server aspm-frontend
 
 # Navegador limpio entre pruebas: recrear vacia los tmpfs (perfil, cookies, cache).
-qa-reset:
-	$(COMPOSE) --profile qa up -d --force-recreate qa-browser
+aspm-reset:
+	$(COMPOSE) --profile aspm up -d --force-recreate aspm-browser
 
-# Humo del runtime e2e contra qa-browser por CDP (requiere make qa-up).
-qa-smoke:
-	$(COMPOSE) --profile qa run --rm qa-server uv run python -m scripts.qa_smoke
+# Humo del runtime e2e contra aspm-browser por CDP (requiere make aspm-up).
+aspm-smoke:
+	$(COMPOSE) --profile aspm run --rm aspm-server uv run python -m scripts.aspm_smoke

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from domain.qa_core.informe import Hallazgo
+from domain.aspm_core.informe import Hallazgo
 
 DIAS_AVISO = 15
 _OBSOLETOS = {"SSLv3", "TLSv1", "TLSv1.1"}

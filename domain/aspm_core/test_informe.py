@@ -1,6 +1,6 @@
 import pytest
 
-from domain.qa_core.informe import Caso, Hallazgo, informe_markdown
+from domain.aspm_core.informe import Caso, Hallazgo, informe_markdown
 
 
 def test_caso_fallido_sin_hallazgo_invalido() -> None:
@@ -16,11 +16,11 @@ def test_informe_markdown() -> None:
         "error de validación",
         "cuenta creada",
         "https://e.com/signup",
-        "qa/1/h1.png",
+        "aspm/1/h1.png",
     )
     md = informe_markdown("https://e.com", [h], [Caso("signup", ["..."], "fallo", h.titulo)])
-    assert md.startswith("# Informe QA: https://e.com")
-    assert "## Hallazgos (1)" in md and "**alta**" in md and "![captura](qa/1/h1.png)" in md
+    assert md.startswith("# Informe: https://e.com")
+    assert "## Hallazgos (1)" in md and "**alta**" in md and "![captura](aspm/1/h1.png)" in md
     assert "## Casos probados (1)" in md and "fallo" in md
 
 
