@@ -35,8 +35,10 @@ class Caso:
             raise ValueError("Un caso fallido debe referenciar un hallazgo")
 
 
-def informe_markdown(url: str, hallazgos: list[Hallazgo], casos: list[Caso]) -> str:
-    out = [f"# Informe QA: {url}", "", f"## Hallazgos ({len(hallazgos)})", ""]
+def informe_markdown(
+    url: str, hallazgos: list[Hallazgo], casos: list[Caso], titulo: str = "Informe QA"
+) -> str:
+    out = [f"# {titulo}: {url}", "", f"## Hallazgos ({len(hallazgos)})", ""]
     if not hallazgos:
         out += ["Sin hallazgos.", ""]
     for h in hallazgos:

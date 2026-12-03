@@ -1,5 +1,5 @@
 """Humo del runtime e2e por el camino real del agente: carga mcp_servers de
-agents/qa/agent.yaml, prepara el target, abre sesion SIN config, observa y saca un
+agents/seguridad/agent.yaml, prepara el target, abre sesion SIN config, observa y saca un
 screenshot con el mismo helper que usa registrar_hallazgo. Sale != 0 si algo falla."""
 
 from __future__ import annotations
@@ -10,10 +10,10 @@ from typing import Any
 
 import yaml
 
-from agents.qa import tools as qa
+from agents.seguridad import tools as qa
 from infra.mcp import get_mcp_tool, load_mcp_tools
 
-AGENT_YAML = Path(__file__).resolve().parent.parent / "agents" / "qa" / "agent.yaml"
+AGENT_YAML = Path(__file__).resolve().parent.parent / "agents" / "seguridad" / "agent.yaml"
 
 
 def llamar(nombre: str, args: dict[str, Any]) -> Any:

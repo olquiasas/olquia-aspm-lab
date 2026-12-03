@@ -2,7 +2,7 @@ COMPOSE = docker compose
 RUN = $(COMPOSE) run --rm app
 
 .PHONY: build lock check lint format typecheck test coverage evals run shell down logs \
-	rag-init-db rag-ingest rag-query qa-up qa-reset qa-smoke qa-evals
+	rag-init-db rag-ingest rag-query qa-up qa-reset qa-smoke
 
 build:
 	$(COMPOSE) build
@@ -64,9 +64,3 @@ qa-reset:
 # Humo del runtime e2e contra qa-browser por CDP (requiere make qa-up).
 qa-smoke:
 	$(COMPOSE) --profile qa run --rm qa-server uv run python -m scripts.qa_smoke
-
-# Eval de punta a punta contra qa-buggy-app (requiere make qa-up y MINIMAX_API_KEY; sin ellos se salta).
-# QA_HOSTS_PERMITIDOS solo aqui: no forma parte del entorno normal de qa-server.
-qa-evals:
-	$(COMPOSE) --profile qa up -d qa-buggy-app
-	$(COMPOSE) --profile qa run --rm -e QA_HOSTS_PERMITIDOS=qa-buggy-app.localhost qa-server uv run pytest -m eval agents/qa/evals -v -rs

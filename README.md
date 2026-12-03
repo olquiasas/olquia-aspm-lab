@@ -19,7 +19,8 @@ el código del framework.
 
 ```
 app/        Punto de entrada (main.py) y loader que descubre agentes
-agents/     Un agente por carpeta (_template/ para copiar, cotizador/ de ejemplo)
+agents/     Un agente por carpeta (_template/ para copiar, cotizador/ de ejemplo,
+            seguridad/ = pentest web pasivo con informe)
 domain/     Lógica de negocio pura, sin imports de LangChain/deepagents
 rag/        Retrieval genérico: chunking, embeddings OpenAI, pgvector
 infra/      Clientes de Redis, Qdrant, MCP, cola RQ y object store S3

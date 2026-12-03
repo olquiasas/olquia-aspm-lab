@@ -140,8 +140,8 @@ export default function Proyectos() {
     <div className="proyectos">
       <header>
         <BotonTema />
-        <h1>Agente QA</h1>
-        <p>Cada proyecto guarda sus pruebas, conversaciones y hallazgos.</p>
+        <h1>Agente de Seguridad</h1>
+        <p>Cada proyecto guarda sus auditorías, conversaciones y hallazgos.</p>
       </header>
       {error && <div className="error">Error: {error}</div>}
       <div className="rejilla">
@@ -167,7 +167,7 @@ export default function Proyectos() {
                 <small>{p.url || 'Sin URL'}</small>
                 {p.contexto && <p>{p.contexto}</p>}
                 <small>
-                  {p.conversaciones as number} pruebas · creado {new Date(p.creado).toLocaleDateString()}
+                  {p.conversaciones as number} auditorías · creado {new Date(p.creado).toLocaleDateString()}
                 </small>
               </a>
               <div className="acciones">

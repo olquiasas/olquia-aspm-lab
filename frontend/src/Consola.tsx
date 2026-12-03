@@ -55,7 +55,7 @@ function describir(tc: ToolCall): [LucideIcon, string] | null {
       return [ICONO_E2E[tool] ?? Settings, `${tool}${detalle ? ' ' + corto(detalle) : ''}`]
     }
     case 'task':
-      return [Bot, 'Delegó al agente QA']
+      return [Bot, 'Delegó al agente de seguridad']
     case 'write_todos':
       return [ListTodo, 'Planificó los pasos']
     case 'preparar_target':
@@ -68,9 +68,9 @@ function describir(tc: ToolCall): [LucideIcon, string] | null {
       return [Wrench, 'Consultó herramientas']
     case 'registrar_caso':
     case 'registrar_hallazgo':
-    case 'guardar_test':
+    case 'analizar_http':
+    case 'chequear_rutas':
     case 'finalizar_prueba':
-    case 'pedir_aprobacion':
     case 'pedir_credencial':
       return null
     default:
@@ -294,14 +294,14 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
   useEffect(() => {
     if (!pedidas.length) return
     let on = false
-    const t = setInterval(() => (document.title = (on = !on) ? '● Aprobación pendiente' : 'Agente QA'), 1000)
+    const t = setInterval(() => (document.title = (on = !on) ? '● Aprobación pendiente' : 'Agente de Seguridad'), 1000)
     return () => {
       clearInterval(t)
-      document.title = 'Agente QA'
+      document.title = 'Agente de Seguridad'
     }
   }, [pedidas.length])
 
-  const probar = () => {
+  const auditar = () => {
     setEventos([])
     setBitacora([])
     vistos.current.clear()
@@ -314,7 +314,7 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
   useEffect(() => {
     if (!pendiente || threadId != null) return
     setPendiente(false)
-    const msg = `Probá ${url}.${foco ? ` Foco: ${foco}` : ''}`
+    const msg = `Auditá la seguridad de ${url}.${foco ? ` Foco: ${foco}` : ''}`
     pedido.current = msg
     agregar({ id: `tu-${crypto.randomUUID()}`, tipo: 'tu', icono: User, texto: msg })
     // El contexto del proyecto viaja con el pedido; en la bitacora solo se ve el pedido
@@ -390,7 +390,7 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
       ? ['trabaja', 'Trabajando']
       : bitacora.length
         ? ['listo', 'Terminado']
-        : ['quieto', 'Listo para probar']
+        : ['quieto', 'Listo para auditar']
 
   return (
     <div className="app">
@@ -404,7 +404,7 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
           onChange={(e) => (location.hash = e.target.value ? `#/p/${proyectoId}/c/${e.target.value}` : `#/p/${proyectoId}`)}
           disabled={stream.isLoading}
         >
-          <option value="">+ Nueva prueba</option>
+          <option value="">+ Nueva auditoría</option>
           {proyecto?.conversaciones.map((c) => (
             <option key={c.thread_id} value={c.thread_id}>
               {new Date(c.creada).toLocaleString()} · {c.titulo} ({c.hallazgos} hallazgos)
@@ -417,10 +417,10 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
         <span className="metricas">
           <Timer size={13} /> {reloj.texto} · {conteo.casos} casos · {hallazgos.length} hallazgos
         </span>
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="URL a probar" />
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="URL a auditar" />
         <input value={foco} onChange={(e) => setFoco(e.target.value)} placeholder="Foco (opcional)" />
-        <button className="primario" onClick={probar} disabled={stream.isLoading || !url}>
-          Probar
+        <button className="primario" onClick={auditar} disabled={stream.isLoading || !url}>
+          Auditar
         </button>
         {stream.isLoading && (
           <button onClick={() => stream.stop()} title="Detener" aria-label="Detener">
@@ -436,7 +436,7 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
         <aside className="bitacora">
           <h2>Bitácora</h2>
           <div className="entradas">
-            {bitacora.length === 0 && <p className="vacio">Pega una URL y aprieta Probar.</p>}
+            {bitacora.length === 0 && <p className="vacio">Pega una URL y aprieta Auditar.</p>}
             {bitacora.map((e) => (
               <div key={e.id} className={`entrada ${e.tipo}`}>
                 <e.icono size={16} className={`icono-entrada ${e.tono ?? ''}`} aria-hidden />
@@ -518,7 +518,7 @@ export default function Consola({ proyectoId, threadInicial }: Props) {
                   ? 'Responde la aprobación primero'
                   : stream.isLoading
                     ? 'Corrige al agente (corta lo que hace y sigue con esto)'
-                    : 'Pregúntale algo o pide más pruebas'
+                    : 'Pregúntale algo o pide más chequeos'
               }
             />
             <button disabled={!indicacion.trim() || !threadId || pedidas.length > 0} aria-label="Enviar">

@@ -1,0 +1,27 @@
+# seguridad
+
+Subagente de pentest **pasivo y no destructivo** de una web por URL. Chequeos
+deterministas en `domain/seguridad_core/` (cabeceras, cookies, TLS, rutas sensibles) y,
+opcionalmente, reconocimiento del navegador con `e2e mcp` (CDP hacia `qa-browser`).
+Guarda casos, hallazgos, evidencia e informe en Garage bajo `qa/<prueba_id>/`
+(prefijo `qa/` y eventos `caso`/`hallazgo`/`informe`: los usa la UI de proyectos).
+
+- Tools: `tools.py` (pegamento; la logica vive en `domain/seguridad_core` y `domain/qa_core`).
+- Env: `QA_BUCKET`, `QA_PRUEBAS_DIR`, `QA_HOSTS_PERMITIDOS` (hosts internos permitidos, separados por coma).
+- Skills: la skill `e2e` del paquete npm `e2e` (`/opt/e2e/node_modules/e2e/skills`), solo lectura.
+
+## Uso
+
+`make qa-up` levanta Garage, navegador, proxy, VNC, servidor y frontend (solo localhost):
+
+- Frontend: http://127.0.0.1:5173 (crear proyecto con la URL y pulsar **Auditar**)
+- API (langgraph dev): http://127.0.0.1:2024
+- Navegador en vivo (noVNC): http://127.0.0.1:6080/vnc_lite.html (`QA_VNC_PORT` si el 6080 esta ocupado)
+
+## Limites
+
+- Solo pasivo: GET y observacion. Sin inyeccion, fuzzing, fuerza bruta ni envio de formularios (lo impone el prompt y las tools solo hacen GET).
+- Asume objetivo autorizado; las URLs pasan por `validar_url` y la allowlist (tambien cada redirect).
+- Una prueba a la vez (`open_session` usa siempre `pruebas/actual/e2e.config.ts`).
+- Sin auth: solo para uso en localhost. Si una sesion MCP muere, reiniciar `qa-server`.
+- `docker/qa-buggy-app/` sirve de objetivo local de prueba (`QA_HOSTS_PERMITIDOS=qa-buggy-app.localhost`).

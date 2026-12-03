@@ -1,8 +1,9 @@
-name: qa
+name: seguridad
 description: >
-  Prueba una web a partir de su URL: explora, encuentra bugs, documenta casos y
-  hallazgos con evidencia y genera tests e2e. Usar cuando el usuario pida probar,
-  testear o hacer QA de una URL o sitio web.
+  Audita la seguridad de una web a partir de su URL con reconocimiento pasivo y no
+  destructivo (cabeceras, cookies, TLS, rutas expuestas, login por HTTP) y genera un
+  informe de seguridad con evidencia. Usar cuando el usuario pida auditar, hacer
+  pentest o revisar la seguridad de una URL o sitio web.
 prompt: prompt.md
 mcp_servers:
   e2e:
@@ -15,17 +16,15 @@ mcp_servers:
       PATH: /opt/e2e/node_modules/.bin:/usr/local/bin:/usr/bin:/bin
 tools:
   - tools:preparar_target
+  - tools:analizar_http
+  - tools:chequear_rutas
   - tools:registrar_caso
   - tools:registrar_hallazgo
-  - tools:guardar_test
   - tools:finalizar_prueba
-  - tools:pedir_aprobacion
   - tools:pedir_credencial
 # La skill viene con la dependencia e2e (misma version que corre): sin copia propia.
 skills: /opt/e2e/node_modules/e2e/skills
-# pedir_aprobacion pausa antes de ejecutarse (ver "Reglas" de prompt.md): el prompt
-# obliga a llamarla sola, antes de cualquier accion con efecto.
+# Agente pasivo: no hay acciones con efecto que aprobar. Solo la credencial: la consola
+# muestra un formulario de clave en vez de aprobar/rechazar.
 require_approval:
-  - pedir_aprobacion
-  # pedir_credencial: la consola muestra un formulario de clave en vez de aprobar/rechazar
   - pedir_credencial

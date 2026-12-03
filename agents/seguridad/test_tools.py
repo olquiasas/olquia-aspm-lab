@@ -1,4 +1,4 @@
-"""Tests de las tools del agente qa, con fakes de Garage y del MCP de e2e."""
+"""Tests de las tools del agente seguridad, con fakes de Garage y del MCP de e2e."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
-from agents.qa import tools
+from agents.seguridad import tools
 
 AGENT_DIR = Path(__file__).parent
 PID = "0123456789ab"
@@ -128,7 +128,8 @@ def test_registrar_hallazgo_severidad_invalida(fake_store: FakeStore, fake_mcp: 
 
 def test_prueba_id_invalido(fake_store: FakeStore) -> None:
     assert tools.registrar_caso("../x", "t", ["a"], "paso").startswith("Error:")
-    assert tools.guardar_test("p1", "ok", "code").startswith("Error:")
+    assert tools.analizar_http("p1", "https://e.com").startswith("Error:")
+    assert tools.chequear_rutas("p1", "https://e.com").startswith("Error:")
     assert tools.finalizar_prueba("p1", "https://e.com").startswith("Error:")
     assert not fake_store.keys
 
@@ -143,32 +144,16 @@ def test_registrar_caso_ok(fake_store: FakeStore) -> None:
     assert f"qa/{PID}/casos/1.json" in fake_store.keys
 
 
-def test_guardar_test_rechaza_slug(fake_store: FakeStore) -> None:
-    assert tools.guardar_test(PID, "../x", "code").startswith("Error:")
-    assert not fake_store.keys
-
-
-def test_guardar_test_ok(fake_store: FakeStore) -> None:
-    tools.guardar_test(PID, "login-ok", "code")
-    assert fake_store.get(f"qa/{PID}/tests/login-ok.e2e.ts") == "code"
-
-
 def test_finalizar_prueba_escribe_informe(fake_store: FakeStore, fake_mcp: FakeCall) -> None:
     tools.registrar_hallazgo(PID, "t", "alta", ["a"], "e", "r", "https://e.com")
     tools.registrar_caso(PID, "c", ["a"], "fallo", "t")
     r = tools.finalizar_prueba(PID, "https://e.com")
     assert r == f"qa/{PID}/informe.md"
-    assert fake_store.get(r).startswith("# Informe QA")
+    assert fake_store.get(r).startswith("# Informe de seguridad: https://e.com")
 
 
 def test_eventos_fuera_de_run_no_fallan(fake_store: FakeStore) -> None:
     tools._emitir("caso", PID, {})
-
-
-def test_pedir_aprobacion() -> None:
-    assert tools.pedir_aprobacion("enviar form") == "aprobado"
-    cfg = yaml.safe_load((AGENT_DIR / "agent.yaml").read_text())
-    assert cfg["require_approval"] == ["pedir_aprobacion", "pedir_credencial"]
 
 
 def test_pedir_credencial(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -186,7 +171,7 @@ def test_errores_inesperados_no_filtran_detalle(monkeypatch: pytest.MonkeyPatch)
         raise RuntimeError("http://garage:3900 bucket secreto")
 
     monkeypatch.setattr(tools, "get_object_store", falla)
-    assert tools.guardar_test(PID, "ok", "c") == "Error: RuntimeError"
+    assert tools.registrar_caso(PID, "ok", ["a"], "paso") == "Error: RuntimeError"
 
 
 def test_registrar_en_paralelo_no_pisa(fake_store: FakeStore, fake_mcp: FakeCall) -> None:
@@ -195,3 +180,121 @@ def test_registrar_en_paralelo_no_pisa(fake_store: FakeStore, fake_mcp: FakeCall
     with ThreadPoolExecutor(8) as ex:
         list(ex.map(lambda i: tools.registrar_caso(PID, f"c{i}", ["a"], "paso"), range(20)))
     assert len([k for k in fake_store.keys if "/casos/" in k]) == 20
+
+
+# --- analizar_http / chequear_rutas ---
+
+from domain.seguridad_core.chequeos import RUTAS_SENSIBLES  # noqa: E402
+from domain.seguridad_core.http import PAUSA_S, ErrorRed, Respuesta  # noqa: E402
+from domain.seguridad_core.tls import InfoTls  # noqa: E402
+
+
+def _resp(
+    url: str, cab: dict[str, str] | None = None, cookies: list[str] | None = None
+) -> Respuesta:
+    return Respuesta(url, 200, cab or {}, cookies or [], b"", None)
+
+
+@pytest.fixture
+def red(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    estado: dict[str, Any] = {"tls": [], "sleeps": [], "resp": None, "rutas": {}}
+    monkeypatch.setenv("QA_HOSTS_PERMITIDOS", "e.com")
+
+    def siguiendo(url: str, hosts: Any, *a: Any, **k: Any) -> Respuesta:
+        if isinstance(estado["resp"], Exception):
+            raise estado["resp"]
+        r: Respuesta = estado["resp"]
+        return r
+
+    def tls(host: str, *a: Any, **k: Any) -> InfoTls:
+        estado["tls"].append(host)
+        return InfoTls("TLSv1.3", {"notAfter": "Jan  1 00:00:00 2099 GMT"}, None)
+
+    def obtener(url: str, hosts: Any, *a: Any, **k: Any) -> Respuesta:
+        ruta = "/" + url.split("e.com/", 1)[1]
+        return estado["rutas"].get(ruta) or Respuesta(
+            url, 200, {"content-type": "text/html"}, [], b"<html>app</html>", None
+        )
+
+    monkeypatch.setattr(tools, "obtener_siguiendo", siguiendo)
+    monkeypatch.setattr(tools, "leer_tls", tls)
+    monkeypatch.setattr(tools, "obtener", obtener)
+    monkeypatch.setattr("time.sleep", lambda s: estado["sleeps"].append(s))
+    return estado
+
+
+def test_analizar_http_registra_hallazgos_casos_y_evidencia(
+    fake_store: FakeStore, red: dict[str, Any]
+) -> None:
+    red["resp"] = _resp("https://e.com/", {"server": "nginx/1.18.0"}, ["sid=SECRETO; Path=/"])
+    r = tools.analizar_http(PID, "https://e.com")
+    assert not r.startswith("Error") and "hallazgos" in r and red["tls"] == ["e.com"]
+    claves = fake_store.keys
+    assert any(k.startswith(f"qa/{PID}/hallazgos/") and k.endswith(".json") for k in claves)
+    assert any(k.startswith(f"qa/{PID}/casos/") for k in claves)
+    crudas = [k for k in claves if k.startswith(f"qa/{PID}/evidencia/cabeceras-")]
+    assert len(crudas) == 1 and "nginx/1.18.0" in fake_store.get(crudas[0])
+    assert all("SECRETO" not in fake_store.get(k) for k in claves)
+
+
+def test_analizar_http_sitio_http_sin_tls_ni_cookies(
+    fake_store: FakeStore, red: dict[str, Any]
+) -> None:
+    red["resp"] = _resp("http://e.com/")
+    assert not tools.analizar_http(PID, "http://e.com").startswith("Error")
+    assert red["tls"] == []
+
+
+def test_analizar_http_cabeceras_mixtas_ya_normalizadas_sin_hallazgos(
+    fake_store: FakeStore, red: dict[str, Any]
+) -> None:
+    seguras = {
+        "strict-transport-security": "max-age=1",
+        "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "permissions-policy": "geolocation=()",
+    }
+    red["resp"] = _resp("https://e.com/", seguras)
+    assert "0 hallazgos" in tools.analizar_http(PID, "https://e.com")
+
+
+def test_analizar_http_url_rechazada(fake_store: FakeStore, red: dict[str, Any]) -> None:
+    assert tools.analizar_http(PID, "http://127.0.0.1/").startswith("Error")
+
+
+def test_analizar_http_target_caido_conserva_tls(
+    fake_store: FakeStore, red: dict[str, Any]
+) -> None:
+    red["resp"] = ErrorRed("No se pudo conectar a e.com")
+    assert tools.analizar_http(PID, "https://e.com") == "Error: No se pudo conectar a e.com"
+    assert any("/casos/" in k for k in fake_store.keys)  # el caso TLS quedo registrado
+
+
+def test_chequear_rutas_spa_sin_hallazgos_y_con_pausa(
+    fake_store: FakeStore, red: dict[str, Any]
+) -> None:
+    red["rutas"]["/.well-known/security.txt"] = Respuesta(
+        "u", 200, {"content-type": "text/plain"}, [], b"Contact: x", None
+    )
+    r = tools.chequear_rutas(PID, "https://e.com")
+    assert "0 hallazgos" in r
+    assert red["sleeps"] == [PAUSA_S] * (len(RUTAS_SENSIBLES) - 1)
+
+
+def test_chequear_rutas_git_expuesto(fake_store: FakeStore, red: dict[str, Any]) -> None:
+    red["rutas"]["/.git/HEAD"] = Respuesta(
+        "u", 200, {"content-type": "text/plain"}, [], b"ref: refs/heads/main", None
+    )
+    assert "alta=1" in tools.chequear_rutas(PID, "https://e.com")
+
+
+def test_agente_seguridad_yaml_y_carga() -> None:
+    from app.loader import load_subagents
+
+    cfg = yaml.safe_load((AGENT_DIR / "agent.yaml").read_text())
+    for ref in cfg["tools"]:
+        assert callable(getattr(tools, ref.split(":")[1]))
+    assert cfg["require_approval"] == ["pedir_credencial"]
+    assert "seguridad" in [a["name"] for a in load_subagents()]
+    assert "qa" not in [a["name"] for a in load_subagents()]

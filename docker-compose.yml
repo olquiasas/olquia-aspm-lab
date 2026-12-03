@@ -222,7 +222,7 @@ services:
     profiles: ["qa"]
 
   # App de evaluacion con un bug sembrado (registro sin validar email). Solo en qa-internal;
-  # qa-proxy la permite por nombre. La usa `make qa-evals`.
+  # qa-proxy la permite por nombre. Objetivo local para probar el agente `seguridad`.
   qa-buggy-app:
     image: nginx:alpine
     volumes:

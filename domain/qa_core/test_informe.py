@@ -36,3 +36,8 @@ def test_enums_invalidos() -> None:
         Hallazgo("t", "critica", ["p"], "e", "r", "u", None)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         Caso("c", ["p"], "otro", None)  # type: ignore[arg-type]
+
+
+def test_informe_titulo_personalizado() -> None:
+    md = informe_markdown("https://e.com", [], [], titulo="Informe de seguridad")
+    assert md.startswith("# Informe de seguridad: https://e.com")
